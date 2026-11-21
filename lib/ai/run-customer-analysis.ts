@@ -1374,7 +1374,7 @@ function deterministicScore(input: {
     /(?:repair bench|device disassembly|repair work|repair workshop|speciali[sz]ed workshop|eigene\w* (?:und )?(?:speziell\w* )?(?:eingerichtet\w* )?werkstatt|fachwerkstatt|reparaturwerkstatt|维修工作台|拆机维修|维修作业|专业维修车间|内配件|维修配件)/i,
     /(?:spare parts?|replacement parts?|repair parts?|ersatzteil\w*|cz[eę][sś]ci zamienne|repuestos|pi[eè]ces d[eé]tach[eé]es|ricambi|pe[cç]as de reposi[cç][aã]o|优质备件|维修配件|内配件)/i,
     /(?:wholesale|distributor|importer|b2b|moq|trade account|配件批发|配件分销|配件进口|批量供货)/i,
-  ].filter((pattern) => pattern.test(combinedText || input.candidate.text)).length;
+  ].filter((pattern) => pattern.test(combinedText)).length;
   const directTargetPattern = /(?:component[- ]level repair|board[- ]level repair|(?:screen|display|glass) (?:replacement|repair|replaced|replacing|changed|changing|fixed)|battery (?:replacement|repair|replaced|replacing|changed|changing|fixed)|sprukne? skjerm(?:er)?|skjerm(?:bytte|reparasjon)|dårlig batterilevetid|batteri(?:bytte|reparasjon)|bytte batteri|vanninngangsskade|bøyd chassis|ødelagte? høyttaler(?:e)?|ladeport|(?:troca|substitui[cç][aã]o) (?:de )?(?:tela|bater)|charging port|dock connector|motherboard|mainboard|keyboard replacement|camera replacement|repair bench|repair workshop|speciali[sz]ed workshop|eigene\w* (?:und )?(?:speziell\w* )?(?:eingerichtet\w* )?werkstatt|fachwerkstatt|reparaturwerkstatt|device disassembly|spare parts?|replacement parts?|repair parts?|ersatzteil\w*|phone covers?|screen protectors?|protective films?|privacy films?|power ?banks?|phone car holders?|chargers?|earbuds?|headphones?|lcd|oled|touch ?screen|wymian\w* (?:szyb|wyświetlacz|bater)|换屏|屏幕更换|玻璃更换|电池更换|换电池|尾插|充电口|主板维修|板级维修|键盘更换|摄像头|排线|维修工作台|专业维修车间|拆机维修|维修作业|内配件|维修配件|手机壳|保护膜|移动电源|手机支架|充电器|耳机|wholesale|distributor|importer|b2b|moq|trade account|配件批发|配件分销|配件进口|批量供货)/i;
   const googleDirectTargetEvidence = matchingRecords.some((record) => record.channel === "google_maps"
     && (directTargetPattern.test(recordTargetText(record))
@@ -1484,11 +1484,11 @@ function deterministicScore(input: {
       company_authenticity: Math.min(100, 55 + evidenceValue * 2 + activityValue * 2),
       business_activity: Math.min(100, 35 + activityValue * 7 + scaleValue),
       mobile_parts_match: input.rule.target ? Math.min(100, businessFit * 2.5) : Math.min(score, 40),
-      macbook_parts_match: /apple|iphone|macbook/i.test(input.candidate.text) ? Math.min(100, score + 5) : 0,
+      macbook_parts_match: /apple|iphone|macbook/i.test(combinedText) ? Math.min(100, score + 5) : 0,
       wholesale_import_distribution: wholesale ? Math.min(100, 55 + scaleValue + procurementValue) : Math.min(35, score),
       repair_business_match: repairOnly ? Math.min(100, 55 + specificServices * 10 + factBreadthValue + Math.min(20, scaleValue)) : Math.min(45, score),
       bulk_purchase_potential: Math.min(100, 25 + scaleValue * 2 + procurementValue * 2),
-      contactability: input.customer.phone && input.customer.email ? 90 : input.customer.phone || input.customer.email ? 70 : 35,
+      contactability: verifiedPhone && verifiedEmail ? 90 : verifiedPhone || verifiedEmail || verifiedWhatsapp ? 70 : 35,
       evidence_completeness: evidenceCompleteness,
       contradiction_risk: 0,
     } satisfies CustomerAnalysis["score_breakdown"],

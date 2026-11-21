@@ -10,12 +10,15 @@ import { summarizeUsagePurposes } from "../lib/api-usage-purpose.ts";
 import { discoveryCandidateLooksRelevant } from "../lib/ai-acquisition/relevance.ts";
 import { googleProfileHasTemporalBusinessConflict } from "../lib/ai/google-profile-consistency.ts";
 
-const base={automationStatus:"AUTO_DEVELOP",targetDecision:"VALID",score:82,identityStatus:"MATCHED",evidenceUrls:[{source_url:"https://example.com/services",evidence_strength:"STRONG"}],contacts:[{type:"EMAIL",value_normalized:"sales@example.com",verification_status:"NEW_VERIFIED",identity_match_status:"MATCHED",contact_status:"ACTIVE_UNKNOWN",exact_source_url:"https://example.com/contact"}]};
+const base={automationStatus:"AUTO_DEVELOP",targetDecision:"VALID",score:82,identityStatus:"MATCHED",evidenceUrls:[{source_url:"https://example.com/services",evidence_strength:"STRONG_DIRECT",evidence_type:"支持"}],contacts:[{type:"EMAIL",value_normalized:"sales@example.com",verification_status:"NEW_VERIFIED",identity_match_status:"MATCHED",contact_status:"ACTIVE_UNKNOWN",exact_source_url:"https://example.com/contact"}]};
 assert.equal(evaluateAcquisitionGate(base).accepted,true,"完整强证据和可追溯联系方式应允许入池");
 assert.equal(evaluateAcquisitionGate({...base,targetDecision:"INVALID"}).accepted,false,"非目标不得入池");
 assert.equal(evaluateAcquisitionGate({...base,identityStatus:"CONFLICTED"}).accepted,false,"主体冲突不得入池");
 assert.equal(evaluateAcquisitionGate({...base,identityStatus:"AMBIGUOUS"}).accepted,false,"主体未确认不得自动入池");
 assert.equal(evaluateAcquisitionGate({...base,evidenceUrls:[{source_url:"https://example.com",evidence_strength:"WEAK_HINT"}]}).accepted,false,"弱提示不能替代经营证据");
+assert.equal(evaluateAcquisitionGate({...base,evidenceUrls:[{source_url:"https://example.com",evidence_type:"支持"}]}).accepted,false,"缺少证据强度不得自动入池");
+assert.equal(evaluateAcquisitionGate({...base,evidenceUrls:[{source_url:"https://example.com",evidence_strength:"MEDIUM_CORROBORATING",evidence_type:"支持"}]}).accepted,false,"中等佐证不能替代直接经营证据");
+assert.equal(evaluateAcquisitionGate({...base,evidenceUrls:[{source_url:"https://example.com",evidence_strength:"STRONG_DIRECT",evidence_type:"矛盾"}]}).accepted,false,"强反证不能误作目标业务证据");
 assert.equal(evaluateAcquisitionGate({...base,contacts:[{type:"PHONE",verification_status:"SOURCE_CONFIRMED",exact_source_url:null}]}).accepted,false,"联系方式无具体来源页面不得入池");
 assert.equal(evaluateAcquisitionGate({...base,contacts:[{...base.contacts[0],identity_match_status:"AMBIGUOUS"}]}).accepted,false,"来源页与客户主体未匹配的联系方式不得入池");
 assert.equal(evaluateAcquisitionGate({...base,contacts:[{...base.contacts[0],contact_status:"SHARED_CORPORATE"}]}).accepted,false,"集团共享联系方式不得当作具体门店的可触达联系方式");

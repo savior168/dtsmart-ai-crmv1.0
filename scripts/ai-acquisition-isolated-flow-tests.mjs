@@ -42,7 +42,7 @@ assert.ok(planGeographyQueries("DE", "Germany", ["phone repair"], []).includes("
 
 assert.equal(remainingAcquisitionTaskLimit(0.01, 0.003), 0.007, "discovery charges must reduce the child screening budget");
 assert.equal(remainingAcquisitionTaskLimit(0.01, 0.02), 0, "an exhausted task must never gain a negative or renewed allowance");
-const verified = { automationStatus: "AUTO_DEVELOP", targetDecision: "VALID", score: 80, identityStatus: "MATCHED", evidenceUrls: [{ source_url: "https://example.test/service", evidence_strength: "STRONG" }], contacts: [{ type: "EMAIL", value_normalized: "sales@example.test", verification_status: "NEW_VERIFIED", identity_match_status: "MATCHED", exact_source_url: "https://example.test/contact" }] };
+const verified = { automationStatus: "AUTO_DEVELOP", targetDecision: "VALID", score: 80, identityStatus: "MATCHED", evidenceUrls: [{ source_url: "https://example.test/service", evidence_strength: "STRONG_DIRECT", evidence_type: "支持" }], contacts: [{ type: "EMAIL", value_normalized: "sales@example.test", verification_status: "NEW_VERIFIED", identity_match_status: "MATCHED", exact_source_url: "https://example.test/contact" }] };
 assert.equal(evaluateAcquisitionGate(verified).accepted, true, "a verified target with traceable contact may pass the quality gate");
 assert.equal(evaluateAcquisitionGate({ ...verified, contacts: [] }).accepted, false, "a target without traceable contact must not enter the customer pool");
 

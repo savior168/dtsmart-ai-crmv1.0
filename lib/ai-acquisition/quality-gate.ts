@@ -3,12 +3,15 @@ export type AcquisitionGateInput = {
   targetDecision?: string | null;
   score?: number | null;
   identityStatus?: string | null;
-  evidenceUrls: Array<{ source_url?: string | null; evidence_strength?: string | null }>;
+  evidenceUrls: Array<{ source_url?: string | null; evidence_strength?: string | null; evidence_type?: string | null }>;
   contacts: Array<{ type?: string | null; value_normalized?: string | null; verification_status?: string | null; identity_match_status?: string | null; contact_status?: string | null; exact_source_url?: string | null }>;
 };
 
 export function evaluateAcquisitionGate(input: AcquisitionGateInput) {
-  const hasTraceableBusinessEvidence = input.evidenceUrls.some((row) => /^https?:\/\//i.test(String(row.source_url || "")) && String(row.evidence_strength || "") !== "WEAK_HINT");
+  const hasTraceableBusinessEvidence = input.evidenceUrls.some((row) =>
+    /^https?:\/\//i.test(String(row.source_url || "")) &&
+    row.evidence_type === "支持" && row.evidence_strength === "STRONG_DIRECT",
+  );
   const actionableContacts = input.contacts.filter((contact) =>
     ["PHONE", "EMAIL", "WHATSAPP"].includes(String(contact.type)) &&
     ["NEW_VERIFIED", "SOURCE_CONFIRMED", "MATCHED_ORIGINAL"].includes(String(contact.verification_status)) &&

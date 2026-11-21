@@ -77,7 +77,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
       ]);
       if (result.error||contacts.error||evidence.error) throw result.error||contacts.error||evidence.error;
       const identityStatus=String(result.data?.identity_status||"");
-      const trustedEvidenceUrls=new Set((evidence.data||[]).filter((row)=>/^https?:\/\//i.test(String(row.source_url||""))&&String(row.evidence_strength||"")!=="WEAK_HINT").map((row)=>String(row.source_url)));
+      const trustedEvidenceUrls=new Set((evidence.data||[]).filter((row)=>/^https?:\/\//i.test(String(row.source_url||""))&&row.evidence_type==="支持"&&row.evidence_strength==="STRONG_DIRECT").map((row)=>String(row.source_url)));
       const repairableContacts=(contacts.data||[]).filter((row)=>
         ["PHONE","EMAIL","WHATSAPP","WEBSITE"].includes(String(row.type))
         && ["google_maps","website"].includes(String(row.source_channel||""))
@@ -99,7 +99,7 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
       const gate=evaluateAcquisitionGate({automationStatus:manuallyConfirmed?"AUTO_DEVELOP":result.data?.automation_status,targetDecision:manuallyConfirmed?"VALID":result.data?.target_decision,score:manuallyConfirmed?candidate.data.manual_score:result.data?.score,identityStatus:result.data?.identity_status,evidenceUrls:reviewEvidence,contacts:refreshedContacts.data||[]});
       const targetIndustries=task.industries?.length?task.industries:[task.industry];
       const industryEvidence=reviewEvidence
-        .filter((row)=>/^https?:\/\//i.test(String(row.source_url||""))&&row.evidence_strength!=="WEAK_HINT")
+        .filter((row)=>/^https?:\/\//i.test(String(row.source_url||""))&&row.evidence_type==="支持"&&row.evidence_strength==="STRONG_DIRECT")
         .flatMap((row)=>[row.translated_fact,row.original_excerpt]);
       const reviewedIndustry=manuallyConfirmed?candidate.data.manual_industry:result.data?.industry_type;
       if(!acquisitionIndustryMatchesVerifiedResult(targetIndustries,reviewedIndustry,industryEvidence)) return NextResponse.json({error:acquisitionIndustryMismatchReason(targetIndustries,reviewedIndustry)},{status:409});
