@@ -44,9 +44,14 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     if (itemError) throw itemError;
     if (eventError) throw eventError;
     const amendmentResult = await createAdminClient().from("pi_amendment_requests")
-      .select("id,status,base_revision,applied_revision,reason,decision_note,created_at,decided_at,before_items,proposed_items")
+      .select("id,status,base_revision,applied_revision,reason,decision_note,created_at,decided_at,before_items,proposed_items,requirement_image_count,requirement_images_ready")
       .eq("stock_order_id", id).order("created_at", { ascending: false }).limit(20);
     if (amendmentResult.error) throw amendmentResult.error;
+    const pendingAmendmentIds = (amendmentResult.data || []).filter((row) => row.status === "PENDING").map((row) => row.id);
+    const pendingAmendmentImages = pendingAmendmentIds.length ? await createAdminClient().from("attachments")
+      .select("id,pi_amendment_request_id,pi_amendment_item_id,filename")
+      .in("pi_amendment_request_id", pendingAmendmentIds).eq("kind", "PI_AMENDMENT_REQUIREMENT") : null;
+    if (pendingAmendmentImages?.error) throw pendingAmendmentImages.error;
     const requirementAttachments = await createAdminClient().from("attachments")
       .select("id,filename,mime_type,size_bytes,created_at,pi_line_number_snapshot,pi_product_label_snapshot,sales_order_item_id")
       .eq("sales_order_id", order.sales_order_id)
@@ -56,7 +61,8 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
       .select("id,line_number,item_name,brand,model,quality")
       .eq("sales_order_id", order.sales_order_id);
     if (activePiItems.error) throw activePiItems.error;
-    const amendments = (amendmentResult.data || []).map((item) => warehousePiAmendment(item as PiAmendmentRecord));
+    const amendments = (amendmentResult.data || []).map((item) => warehousePiAmendment({ ...item,
+      requirement_images: (pendingAmendmentImages?.data || []).filter((image) => image.pi_amendment_request_id === item.id) } as PiAmendmentRecord));
     const latestHighlights = latestAppliedPiAmendmentHighlights((amendmentResult.data || []) as PiAmendmentRecord[]);
     const amendmentHighlights = (activePiItems.data || []).flatMap((item) => {
       const kind = latestHighlights.get(item.id);

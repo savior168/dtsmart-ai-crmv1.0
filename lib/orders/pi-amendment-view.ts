@@ -10,6 +10,9 @@ export type PiAmendmentRecord = {
   decided_at: string | null;
   before_items: SnapshotLine[];
   proposed_items: SnapshotLine[];
+  requirement_image_count?: number;
+  requirement_images_ready?: boolean;
+  requirement_images?: Array<{ id: string; pi_amendment_item_id: string; filename: string }>;
 };
 
 export type WarehousePiChange = Omit<PiAmendmentRecord, "before_items" | "proposed_items"> & {
@@ -21,6 +24,7 @@ export type WarehousePiChange = Omit<PiAmendmentRecord, "before_items" | "propos
 // Warehouse-facing snapshots must not expose sales price or seller cost.
 function warehouseLine(row: SnapshotLine) {
   return {
+    id: String(row.id || ""),
     item_name: String(row.item_name || ""),
     brand: String(row.brand || ""),
     model: String(row.model || ""),
@@ -56,5 +60,8 @@ export function warehousePiAmendment(record: PiAmendmentRecord): WarehousePiChan
   return { id: record.id, status: record.status, base_revision: record.base_revision,
     applied_revision: record.applied_revision, reason: record.reason,
     decision_note: record.decision_note, created_at: record.created_at,
-    decided_at: record.decided_at, changes };
+    decided_at: record.decided_at, changes,
+    requirement_image_count: record.requirement_image_count,
+    requirement_images_ready: record.requirement_images_ready,
+    requirement_images: record.requirement_images };
 }

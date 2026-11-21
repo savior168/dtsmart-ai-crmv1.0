@@ -5,8 +5,9 @@ import { AppDialog, DialogActions } from "@/components/ui/app-dialog";
 import { parsePiClipboardTsv, parsePiProductRows } from "@/lib/pi-product-import";
 import { diffPiAmendment, type PiAmendmentLine } from "@/lib/orders/pi-amendment-diff";
 import { warehousePiAmendment, type PiAmendmentRecord, type WarehousePiChange } from "@/lib/orders/pi-amendment-view";
+import { PI_REQUIREMENT_IMAGE_COUNT_LIMIT_PER_LINE, PI_REQUIREMENT_IMAGE_LIMIT } from "@/lib/pi-requirement-image";
 
-type Editable = PiAmendmentLine & { line_number: number | null; unit_price_payment?: number };
+type Editable = PiAmendmentLine & { line_number: number | null; unit_price_payment?: number; requirement_image_count?: number };
 const moneyValid = (value: number) => Number.isFinite(value) && value >= 0
   && value <= 999999999999.99 && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
 const lineLabel = (line: { item_name?: unknown; brand?: unknown; model?: unknown; quality?: unknown } | null) => line
@@ -26,6 +27,10 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
   const [busy, setBusy] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  const [imagesByItem, setImagesByItem] = useState<Record<string, File[]>>({});
+  const [pendingSubmissionId, setPendingSubmissionId] = useState<string | null>(null);
+  const [resumingPendingImages, setResumingPendingImages] = useState(false);
+  const [resumeInitialCounts, setResumeInitialCounts] = useState<Record<string, number>>({});
   const originalById = new Map(items.map((item) => [item.id, item]));
   const removedItems = draft ? items.filter((item) => !draft.some((row) => row.id === item.id)) : [];
   const changedItems = draft?.filter((row) => {
@@ -84,6 +89,28 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
     } catch (cause) { setError(cause instanceof Error ? cause.message : "撤回变更失败"); }
     finally { setBusy(false); }
   }
+  function selectImages(itemId: string, files: FileList | null) {
+    if (!files?.length) return;
+    const selected = [...files];
+    const current = imagesByItem[itemId] || [];
+    const previouslyUploaded = resumingPendingImages ? resumeInitialCounts[itemId] || 0 : 0;
+    const expected = resumingPendingImages ? draft?.find((row) => row.id === itemId)?.requirement_image_count : null;
+    if (current.length + selected.length + previouslyUploaded > (expected ?? PI_REQUIREMENT_IMAGE_COUNT_LIMIT_PER_LINE)
+      || selected.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+        || file.size <= 0 || file.size > PI_REQUIREMENT_IMAGE_LIMIT)) {
+      setError("每项最多 3 张理货图片；仅支持不超过 5MB 的 JPG、PNG 或 WebP");
+      return;
+    }
+    setImagesByItem((previous) => ({ ...previous, [itemId]: [...current, ...selected] }));
+    setError("");
+  }
+  function closeDraft() {
+    if (busy) return;
+    const needsRefresh = Boolean(pendingSubmissionId);
+    setDraft(null); setPendingSubmissionId(null); setResumingPendingImages(false);
+    setResumeInitialCounts({}); setImagesByItem({});
+    if (needsRefresh) void onUpdated().catch(() => setError("申请已保存，请刷新页面查看待上传图片"));
+  }
   async function submit() {
     if (!draft || busy) return;
     try {
@@ -96,7 +123,8 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
       }
       const proposed = draft.map((row) => ({ ...row, quantity: Number(row.quantity),
         unit_price_cny: Number(row.unit_price_cny),
-        estimated_unit_cost_cny: Number(row.estimated_unit_cost_cny) }));
+        estimated_unit_cost_cny: Number(row.estimated_unit_cost_cny),
+        ...(!originalById.has(row.id) ? { requirement_image_count: (imagesByItem[row.id] || []).length } : {}) }));
       const progressMap = new Map(items.map((row) => [row.id, {
         received_quantity: Number(progressByLine.get(row.line_number || -1)?.received_quantity || 0),
         shipped_quantity: Number(progressByLine.get(row.line_number || -1)?.shipped_quantity || 0),
@@ -107,13 +135,43 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
         throw new Error("仅修改售价或销售成本无需仓库确认。请关闭弹窗，在对应产品行使用「更正价格」；多项产品请逐项更正并留痕。");
       }
       setBusy(true); setError("");
-      const response = await fetch(`/api/orders/${orderId}/amendments`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expected_revision: revision, items: proposed, reason: reason.trim() }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "变更申请失败");
-      setDraft(null); setReason("");
+      let requestId = pendingSubmissionId;
+      if (!requestId) {
+        const response = await fetch(`/api/orders/${orderId}/amendments`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expected_revision: revision, items: proposed, reason: reason.trim() }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || "变更申请失败");
+        requestId = body.amendment.id;
+        setPendingSubmissionId(requestId);
+      }
+      const imageEndpoint = `/api/orders/${orderId}/amendments/${requestId}/images`;
+      const uploadedResponse = await fetch(imageEndpoint, { cache: "no-store" });
+      const uploadedBody = await uploadedResponse.json().catch(() => ({}));
+      if (!uploadedResponse.ok) throw new Error(uploadedBody.error || "读取已上传图片失败");
+      for (const row of proposed) {
+        const selected = imagesByItem[row.id] || [];
+        const uploaded = (uploadedBody.images || []).filter((image: { pi_amendment_item_id: string }) => image.pi_amendment_item_id === row.id).length;
+        const expected = pendingSubmissionId && resumingPendingImages
+          ? Number(draft.find((item) => item.id === row.id)?.requirement_image_count || 0)
+          : Number(row.requirement_image_count || 0);
+        const uploadOffset = resumingPendingImages ? uploaded - (resumeInitialCounts[row.id] || 0) : uploaded;
+        if (resumingPendingImages && (resumeInitialCounts[row.id] || 0) + selected.length !== expected)
+          throw new Error(`第 ${row.line_number || "新增"} 项还需选择 ${Math.max(0, expected - (resumeInitialCounts[row.id] || 0))} 张理货图片`);
+        if (uploadOffset < 0 || uploadOffset > selected.length) throw new Error("附件状态已变化，请刷新后重试");
+        for (const file of selected.slice(uploadOffset)) {
+          const form = new FormData();
+          form.set("item_id", row.id); form.set("file", file);
+          const response = await fetch(imageEndpoint, { method: "POST", body: form });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(body.error || "理货图片上传失败");
+        }
+      }
+      const finalized = await fetch(imageEndpoint, { method: "PATCH" });
+      const finalizedBody = await finalized.json().catch(() => ({}));
+      if (!finalized.ok) throw new Error(finalizedBody.error || "理货图片未上传完整");
+      setPendingSubmissionId(null); setResumingPendingImages(false); setResumeInitialCounts({}); setImagesByItem({}); setDraft(null); setReason("");
       await onUpdated();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "变更申请失败"); }
     finally { setBusy(false); }
@@ -122,20 +180,23 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="font-semibold">订单变更 · 已生效 {appliedCount}/3 次</h2>
         <p className="mt-1 text-xs text-slate-600">仅创建人可申请；仓库确认前不改正式 PI。已交货代产品项锁定，实物需退回/重新分配的变更先挂起。</p></div>
-      {canRequest ? <button type="button" onClick={() => { setError(""); setDraft(items.map((row) => ({ ...row }))); }}
+      {canRequest ? <button type="button" onClick={() => { setError(""); setImagesByItem({}); setPendingSubmissionId(null); setResumingPendingImages(false); setResumeInitialCounts({}); setDraft(items.map((row) => ({ ...row }))); }}
         className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">申请变更</button> : null}
     </div>
     <div className="mt-3 space-y-2">{amendments.map((record) => {
       const view = warehousePiAmendment(record);
       return <div key={record.id} className={`rounded-lg border p-3 text-sm ${record.status === "PENDING" ? "border-amber-300 bg-amber-50" : "bg-slate-50"}`}>
         <p className="font-medium">{record.status === "PENDING" ? "待仓库确认" : record.status === "APPLIED" ? `已生效 · PI v${record.applied_revision}` : record.status === "WITHDRAWN" ? "申请已撤回" : "已驳回"} · {new Date(record.created_at).toLocaleString("zh-CN")}</p>
-        <p className="mt-1 text-slate-600">原因：{record.reason}</p><AmendmentChanges changes={view.changes}/>
+        <p className="mt-1 text-slate-600">原因：{record.reason}</p><AmendmentChanges changes={view.changes} images={record.requirement_images}/>
+        {record.status === "PENDING" && !record.requirement_images_ready ? <div className="mt-2 text-amber-800">理货图片尚未上传完毕，仓库暂不能确认。
+          <button type="button" disabled={busy} onClick={() => { setError(""); setImagesByItem({}); setDraft(record.proposed_items as Editable[]); setReason(record.reason); setPendingSubmissionId(record.id); setResumingPendingImages(true); setResumeInitialCounts(Object.fromEntries((record.requirement_images || []).map((image) => [image.pi_amendment_item_id, (record.requirement_images || []).filter((entry) => entry.pi_amendment_item_id === image.pi_amendment_item_id).length]))); }} className="ml-2 font-medium text-blue-700 underline">继续上传图片</button>
+        </div> : null}
         {record.status === "PENDING" ? <button type="button" disabled={busy} onClick={() => void withdraw(record.id)} className="mt-2 rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50">撤回待确认申请</button> : null}
         {record.decision_note ? <p className="mt-1 text-slate-600">仓库说明：{record.decision_note}</p> : null}
       </div>;
     })}</div>
     {error && !draft ? <p role="alert" className="mt-2 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
-    <AppDialog open={draft !== null} title="申请PI订单变更" description="仅改售价或销售成本请使用产品行「更正价格」，无需仓库确认或通知；涉及产品、数量或理货要求的变更才由仓库确认。已交货代行不能修改。" onClose={() => { if (!busy) setDraft(null); }} width="max-w-[96vw]">
+    <AppDialog open={draft !== null} title="申请PI订单变更" description="新增产品可附理货要求图片；仓库确认前仅作为申请资料，不进入正式订单。已交货代行不能修改。" onClose={closeDraft} width="max-w-[96vw]">
       {draft ? <form onSubmit={(event) => { event.preventDefault(); void submit(); }} className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
           <span className="rounded bg-emerald-50 px-2 py-1 text-emerald-800">新增 {addedCount}</span>
@@ -177,7 +238,10 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
                 {currency !== "CNY" ? <td className="whitespace-nowrap px-2 py-1.5 font-medium text-blue-700">{currency} {(paymentPrice * qty).toFixed(2)}</td> : null}
                 <td className="whitespace-nowrap px-2 py-1.5">¥{((sale - cost) * qty).toFixed(2)}</td>
                 <td className="whitespace-nowrap px-2 py-1.5">{sale > 0 ? `${((sale - cost) / sale * 100).toFixed(2)}%` : "—"}</td>
-                <td className="min-w-56 px-1.5 py-1.5"><input disabled={isLocked || isExisting} aria-label={`第${index + 1}行理货要求`} value={row.preparation_requirement || ""} onChange={(event) => edit(index, "preparation_requirement", event.target.value)} className={`${inputClass} w-52`} /></td>
+                <td className="min-w-56 px-1.5 py-1.5"><input disabled={isLocked || isExisting || Boolean(pendingSubmissionId)} aria-label={`第${index + 1}行理货要求`} value={row.preparation_requirement || ""} onChange={(event) => edit(index, "preparation_requirement", event.target.value)} className={`${inputClass} w-52`} />
+                  {isAdded ? <div className="mt-1 max-w-52 text-[11px]"><label className="cursor-pointer text-blue-700">＋ 上传理货图片<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={Boolean(pendingSubmissionId && !resumingPendingImages)} onChange={(event) => { selectImages(row.id, event.target.files); event.target.value = ""; }} className="sr-only" /></label>
+                    {(imagesByItem[row.id] || []).map((file, fileIndex) => <div key={`${file.name}-${fileIndex}`} className="flex items-center gap-1"><span className="truncate" title={file.name}>{file.name}</span>{!pendingSubmissionId ? <button type="button" onClick={() => setImagesByItem((previous) => ({ ...previous, [row.id]: (previous[row.id] || []).filter((_, index) => index !== fileIndex) }))} className="text-rose-600">移除</button> : null}</div>)}
+                  </div> : null}</td>
                 <td className="px-1.5 py-1.5"><input disabled={isLocked || isExisting} aria-label={`第${index + 1}行销售备注`} value={row.internal_note || ""} onChange={(event) => edit(index, "internal_note", event.target.value)} className={`${inputClass} w-36`} /></td>
                 <td className="whitespace-nowrap px-2 py-1.5">{!isLocked ? <button type="button" title="删除该产品行" aria-label={`删除第${index + 1}行`} onClick={() => setDraft((current) => current?.filter((_, rowIndex) => rowIndex !== index) || null)} className="text-rose-600">删除</button> : "—"}</td>
               </tr>;
@@ -207,7 +271,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
         </div>)}</div> : null}
         <label className="block">变更原因（必填）<textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 min-h-20 w-full rounded border p-2" /></label>
         {error ? <p role="alert" className="rounded bg-rose-50 p-2 text-rose-700">{error}</p> : null}
-        <DialogActions busy={busy} onCancel={() => setDraft(null)} confirmLabel="提交仓库确认" />
+        <DialogActions busy={busy} onCancel={closeDraft} confirmLabel={pendingSubmissionId ? "重试上传并完成申请" : "提交仓库确认"} />
       </form> : null}
     </AppDialog>
     <AppDialog open={pasteOpen} title="粘贴产品明细" description="与创建 PI 使用相同的表格识别规则；导入项会追加为新产品，不覆盖原有行。" onClose={() => setPasteOpen(false)} width="max-w-3xl">
@@ -218,7 +282,8 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
   </section>;
 }
 
-export function AmendmentChanges({ changes }: { changes: WarehousePiChange["changes"] }) {
+export function AmendmentChanges({ changes, images = [] }: { changes: WarehousePiChange["changes"];
+  images?: Array<{ id: string; pi_amendment_item_id: string; filename: string }> }) {
   return <div className="mt-2 space-y-1">{changes.map((change, index) => <div key={`${change.line_number || "new"}-${index}`}
     className={`rounded border px-2 py-1.5 text-xs ${change.kind === "新增" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : change.kind === "删除" ? "border-rose-200 bg-rose-50 text-rose-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
     <b>{change.kind}{change.line_number ? ` · 原第 ${change.line_number} 项` : ""}</b>{" "}
@@ -226,6 +291,9 @@ export function AmendmentChanges({ changes }: { changes: WarehousePiChange["chan
       : change.kind === "新增" ? <span>{lineLabel(change.after)} · {String(change.after?.quantity)} 件</span>
       : <span>{lineLabel(change.before)} · {String(change.before?.quantity)} 件 → {lineLabel(change.after)} · {String(change.after?.quantity)} 件</span>}
     {change.sales_price_changed || change.seller_cost_changed ? <span className="ml-2 font-medium">（价格信息已调整）</span> : null}
+    {images.filter((image) => image.pi_amendment_item_id === change.after?.id).map((image) =>
+      <a key={image.id} href={`/api/attachments/${image.id}?preview=1`} target="_blank" rel="noopener noreferrer"
+        className="ml-2 text-blue-700 underline" title={image.filename}>理货图片：{image.filename}</a>)}
   </div>)}</div>;
 }
 
@@ -256,9 +324,10 @@ export function PiAmendmentWarehousePanel({ stockId, amendments, canDecide, onUp
     <p className="mt-1 text-xs text-slate-600">待确认变更不代表已生效；涉及的产品行暂停新增作业，已交货代行不可修改。打印旧版本前请核对 PI 版本。</p>
     <div className="mt-3 space-y-2">{amendments.map((record) => <div key={record.id} className={`rounded-lg border p-3 text-sm ${record.status === "PENDING" ? "border-amber-300 bg-amber-50" : "bg-slate-50"}`}>
       <div className="flex flex-wrap justify-between gap-2"><b>{record.status === "PENDING" ? "待确认 · 尚未生效" : record.status === "APPLIED" ? `已生效 · PI v${record.applied_revision}` : record.status === "WITHDRAWN" ? "申请已撤回" : "已驳回"}</b><time className="text-slate-500">{new Date(record.created_at).toLocaleString("zh-CN")}</time></div>
-      <p className="mt-1">申请原因：{record.reason}</p><AmendmentChanges changes={record.changes}/>
+      <p className="mt-1">申请原因：{record.reason}</p><AmendmentChanges changes={record.changes} images={record.requirement_images}/>
+      {record.status === "PENDING" && !record.requirement_images_ready ? <p className="mt-2 text-amber-800">理货图片尚未上传完毕，请等待创建人补传后再确认。</p> : null}
       {record.decision_note ? <p className="mt-1 text-slate-600">审批说明：{record.decision_note}</p> : null}
-      {canDecide && record.status === "PENDING" ? <div className="mt-3 flex gap-2"><button type="button" onClick={() => { setError(""); setDecision({ id: record.id, approve: true }); }} className="rounded bg-emerald-700 px-3 py-1.5 text-white">核对实物并确认同步</button><button type="button" onClick={() => { setError(""); setDecision({ id: record.id, approve: false }); }} className="rounded border border-rose-300 px-3 py-1.5 text-rose-700">驳回</button></div> : null}
+      {canDecide && record.status === "PENDING" ? <div className="mt-3 flex gap-2"><button type="button" disabled={!record.requirement_images_ready} onClick={() => { setError(""); setDecision({ id: record.id, approve: true }); }} className="rounded bg-emerald-700 px-3 py-1.5 text-white disabled:cursor-not-allowed disabled:opacity-50">核对实物并确认同步</button><button type="button" onClick={() => { setError(""); setDecision({ id: record.id, approve: false }); }} className="rounded border border-rose-300 px-3 py-1.5 text-rose-700">驳回</button></div> : null}
     </div>)}</div>
     <AppDialog open={decision !== null} title={decision?.approve ? "确认PI变更并同步备货单" : "驳回PI变更"} description="确认前请逐项核对实物、送货单及未交货代数量；数据库会一次性同步PI、报价、备货单或全部回滚。" onClose={() => { if (!busy) setDecision(null); }} width="max-w-md">
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }} className="space-y-3 text-sm">

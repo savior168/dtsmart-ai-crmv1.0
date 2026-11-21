@@ -28,6 +28,8 @@ assert.match(orderFormUi, /\{currency !== "CNY" \? <td className="whitespace-now
 const change = warehousePiAmendment({ id: "request", status: "PENDING", base_revision: 2,
   applied_revision: null, reason: "customer added goods", decision_note: null,
   created_at: "2026-11-03T00:00:00Z", decided_at: null,
+  requirement_image_count: 1, requirement_images_ready: true,
+  requirement_images: [{ id: "image-1", pi_amendment_item_id: "line-2", filename: "requirement.png" }],
   before_items: [{ id: "line-1", line_number: 1, item_name: "LCD", brand: "MAC",
     model: "A1", quality: "Original", quantity: 10, unit_price_cny: 100,
     estimated_unit_cost_cny: 60 }],
@@ -43,6 +45,8 @@ assert.equal(change.changes[0].before?.quantity, 10);
 assert.equal(change.changes[0].after?.quantity, 12);
 assert.equal(change.changes[0].sales_price_changed, true);
 assert.equal(change.changes[0].seller_cost_changed, true);
+assert.equal(change.changes[1].after?.id, "line-2");
+assert.equal(change.requirement_images?.[0].pi_amendment_item_id, "line-2");
 assert.equal(JSON.stringify(change).includes("unit_price_cny"), false);
 assert.equal(JSON.stringify(change).includes("estimated_unit_cost_cny"), false);
 const applied = { id: "applied", status: "APPLIED", base_revision: 1, applied_revision: 2,

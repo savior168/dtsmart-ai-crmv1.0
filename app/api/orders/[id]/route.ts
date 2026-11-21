@@ -69,11 +69,17 @@ export async function GET(
     const stockEventActorNames = new Map((stockEventActors.data || []).map((actor) => [actor.id, actor.name || "已停用用户"]));
     const amendmentResult = order.data.confirmation_method === "DIRECT_PI"
       ? await createAdminClient().from("pi_amendment_requests")
-        .select("id,status,base_revision,applied_revision,reason,decision_note,created_at,decided_at,before_items,proposed_items")
+        .select("id,status,base_revision,applied_revision,reason,decision_note,created_at,decided_at,before_items,proposed_items,requirement_image_count,requirement_images_ready")
         .eq("sales_order_id", id).order("created_at", { ascending: false }).limit(20)
       : null;
     if (amendmentResult?.error) throw amendmentResult.error;
-    const amendments = amendmentResult?.data || [];
+    const pendingIds = (amendmentResult?.data || []).filter((row) => row.status === "PENDING").map((row) => row.id);
+    const pendingImages = pendingIds.length ? await createAdminClient().from("attachments")
+      .select("id,pi_amendment_request_id,pi_amendment_item_id,filename")
+      .in("pi_amendment_request_id", pendingIds).eq("kind", "PI_AMENDMENT_REQUIREMENT") : null;
+    if (pendingImages?.error) throw pendingImages.error;
+    const amendments = (amendmentResult?.data || []).map((row) => ({ ...row,
+      requirement_images: (pendingImages?.data || []).filter((image) => image.pi_amendment_request_id === row.id) }));
     const appliedCountResult = order.data.confirmation_method === "DIRECT_PI"
       ? await createAdminClient().from("pi_amendment_requests")
         .select("id", { count: "exact", head: true })
