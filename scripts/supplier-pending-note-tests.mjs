@@ -28,6 +28,8 @@ const supplierLedger = read("components/supplier-account-ledger.tsx");
 const returnAndSourceChange = read("supabase/migrations/20261123033321_supplier_returns_ledger.sql");
 const sourceChangeReview = read("components/supplier-source-change-review.tsx");
 const sourceChangeReviewApi = read("app/api/supplier-reconciliation/source-changes/route.ts");
+const supplierReturnsApi = read("app/api/supplier-returns/route.ts");
+const supplierReturnsView = read("components/supplier-returns-view.tsx");
 
 assert.match(shippedSourceCorrection, /create function public\.correct_shipped_receipt_source[\s\S]*line\.shipped_quantity=0/);
 assert.match(shippedSourceCorrection, /correction_of,correction_reason[\s\S]*-p_quantity[\s\S]*p_quantity/);
@@ -44,6 +46,9 @@ assert.match(returnAndSourceChange, /source_change_credit_cny[\s\S]*supplier_rec
 assert.match(sourceChangeReviewApi, /requirePermission\("supplier\.reconciliation\.manage"\)[\s\S]*supplier\.documents\.view[\s\S]*review_supplier_receipt_source_change/);
 assert.match(sourceChangeReview, /财务核对回货来源更正[\s\S]*付款流水不变[\s\S]*确认更正并留痕/);
 assert.match(supplierLedger, /累计新增应付（不限日期）[\s\S]*供应商净应付款/);
+assert.match(supplierReturnsApi, /note_from[\s\S]*note_to[\s\S]*order_number[\s\S]*supplier_id[\s\S]*selected_note/, "退货单据查找须支持日期、PI 和供应商隔离");
+assert.match(supplierReturnsView, /onSearchChange[\s\S]*selectedNoteLoaded[\s\S]*登记实际退货/, "切换送货单时不可沿用上一单的可退来源");
+assert.match(reconciliationView, /选本页可付款单据[\s\S]*批量登记付款/, "同供应商单据须提供当前页批量选择入口");
 
 assert.match(migration, /record_supplier_receipt_pending[\s\S]*public\.record_supplier_receipt\([\s\S]*number_pending = true/);
 assert.match(migration, /record_supplier_receipts_batch_with_pending[\s\S]*public\.record_supplier_receipts_batch\([\s\S]*number_pending = true/);

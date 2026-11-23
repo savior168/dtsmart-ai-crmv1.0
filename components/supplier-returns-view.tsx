@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppDialog } from "@/components/ui/app-dialog";
 import { AppSelect } from "@/components/ui/app-select";
+import { CompactDateRange } from "@/components/ui/compact-date-range";
 
 type Supplier = { id: string; system_code: string; is_active: boolean };
 type Note = { id: string; note_number: string; document_date: string };
@@ -16,7 +17,8 @@ type ReturnRecord = { id: string; delivery_note_id: string; returned_on: string;
   supplier_delivery_notes?: { note_number: string } | null;
   supplier_return_lines: ReturnLine[] };
 type Data = { suppliers: Supplier[]; notes: Note[]; sources: Source[]; returns: ReturnRecord[];
-  has_more_notes?: boolean; has_more_returns?: boolean; return_page?: number };
+  has_more_notes?: boolean; has_more_returns?: boolean; return_page?: number;
+  selected_note?: Note | null; related_pi_numbers?: string[]; related_pi_limited?: boolean };
 type Action = "REVIEW" | "CANCEL" | "REQUEST_REVERSAL" | "APPROVE_REVERSAL" | "FINALIZE_REVERSAL";
 type ActionDraft = { action: Action; record: ReturnRecord; approve?: boolean; note: string };
 type ReturnConfirmation = { payload: Record<string, unknown>; supplierCode: string; noteNumber: string;
@@ -41,6 +43,9 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const [supplierId, setSupplierId] = useState("");
   const [noteId, setNoteId] = useState("");
   const [noteSearch, setNoteSearch] = useState("");
+  const [noteSearchDraft, setNoteSearchDraft] = useState("");
+  const [noteFrom, setNoteFrom] = useState("");
+  const [noteTo, setNoteTo] = useState("");
   const [returnPage, setReturnPage] = useState(1);
   const [data, setData] = useState<Data>({ suppliers: [], notes: [], sources: [], returns: [] });
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -56,7 +61,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const [error, setError] = useState("");
   const loadSequence = useRef(0);
 
-  const load = useCallback(async (supplier: string, note: string, search: string, page: number) => {
+  const load = useCallback(async (supplier: string, note: string, search: string, from: string, to: string, page: number) => {
     const sequence = ++loadSequence.current;
     setLoading(true);
     try {
@@ -64,6 +69,8 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       if (supplier) query.set("supplier_id", supplier);
       if (note) query.set("note_id", note);
       if (search) query.set("note_search", search);
+      if (from) query.set("note_from", from);
+      if (to) query.set("note_to", to);
       query.set("return_page", String(page));
       const response = await fetch(`/api/supplier-returns?${query}`, { cache: "no-store" });
       const body = await response.json() as Data & { error?: string };
@@ -75,7 +82,11 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       if (sequence === loadSequence.current) setLoading(false);
     }
   }, []);
-  useEffect(() => { void load(supplierId, noteId, noteSearch, returnPage); }, [load, supplierId, noteId, noteSearch, returnPage]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNoteSearch(noteSearchDraft.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [noteSearchDraft]);
+  useEffect(() => { void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage); }, [load, supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage]);
 
   const selected = useMemo(() => data.sources.flatMap((source) => {
     const quantity = Number(quantities[source.receipt_allocation_id] || 0);
@@ -85,6 +96,12 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const invalidQuantity = selected.some(({ source, quantity }) => !Number.isSafeInteger(quantity)
     || quantity > source.available_quantity + (replacementRestored[source.receipt_allocation_id] || 0)
     || source.shipped_quantity > 0);
+  const selectedNoteLoaded = Boolean(noteId && !loading && data.selected_note?.id === noteId);
+  useEffect(() => {
+    if (selectedNoteLoaded && replacementOldId) {
+      document.getElementById("supplier-return-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [selectedNoteLoaded, replacementOldId]);
 
   async function post(body: Record<string, unknown>) {
     setBusy(true);
@@ -100,7 +117,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       if (body.action === "RECORD" || body.action === "REPLACE") {
         setQuantities({}); setReason(""); setRequestId(crypto.randomUUID()); setReplacementOldId(""); setReplacementRestored({});
       }
-      await load(supplierId, noteId, noteSearch, returnPage);
+      await load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "退货操作失败");
     } finally {
@@ -110,7 +127,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
 
   function submitReturn(event: React.FormEvent) {
     event.preventDefault();
-    if (!supplierId || !noteId || selected.length === 0 || invalidQuantity
+    if (!supplierId || !noteId || !selectedNoteLoaded || selected.length === 0 || invalidQuantity
       || reason.trim().length < 4 || returnedOn > todayLocal()) {
       setError("请选择有效送货单及退货产品，核对数量、日期并填写至少4字原因"); return;
     }
@@ -133,20 +150,33 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       <p className="mt-1 text-slate-500">仓库按原送货单登记实际退回的产品；财务核实供应商扣款后，才更新应付款。原回货和付款记录不删除。</p></div>
     <section className="rounded-xl border bg-white p-4 shadow-sm">
       <div className="grid gap-3 md:grid-cols-2">
-        <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setReturnPage(1); }}
+        <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setReturnPage(1); setData((current) => ({ ...current, notes: [], sources: [], returns: [], selected_note: null })); }}
           forceSearch aria-label="选择退货供应商" className="mt-1 h-10 w-full rounded-lg border px-3">
           <option value="">请选择供应商</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code}{supplier.is_active ? "" : " · 已停用"}</option>)}
         </AppSelect></label>
-        <label>原送货单<div className="mt-1 flex gap-2"><input value={noteSearch} onChange={(event) => { setNoteSearch(event.target.value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); }}
-          placeholder="搜索送货单号" maxLength={80} disabled={!supplierId} className="h-10 min-w-0 w-36 rounded-lg border px-3" />
-          <AppSelect value={noteId} onChange={(event) => { setNoteId(event.target.value); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); }}
-          forceSearch aria-label="选择原送货单" className="h-10 w-full rounded-lg border px-3" disabled={!supplierId}>
-          <option value="">请选择送货单</option>{data.notes.map((note) => <option key={note.id} value={note.id}>{note.note_number} · {note.document_date}</option>)}
-        </AppSelect></div></label>
+        <label>送货单<AppSelect value={noteId} onChange={(event) => { setNoteId(event.target.value); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); }}
+          onSearchChange={(value) => { setNoteSearchDraft(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
+          forceSearch searchValue={noteSearchDraft} searchMaxLength={80} aria-label="按送货单号或完整PI编号查找送货单" className="mt-1 h-10 w-full rounded-lg border px-3" disabled={!supplierId || (noteFrom && noteTo ? noteFrom > noteTo : false)}>
+          <option value="">请选择送货单</option>{[...data.notes, ...(data.selected_note?.id === noteId && !data.notes.some((note) => note.id === noteId) ? [data.selected_note] : [])].map((note) => <option key={note.id} value={note.id} data-search-text={`${note.note_number} ${note.document_date} ${noteSearch}`}>
+            {note.note_number} · {note.document_date}</option>)}
+        </AppSelect></label>
       </div>
-      {data.has_more_notes ? <p className="mt-2 text-slate-500">仅显示前100张匹配送货单，可输入单号继续缩小范围。</p> : null}
+      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-600">
+        <CompactDateRange label="送货日期" fromLabel="送货开始日期" toLabel="送货结束日期" from={noteFrom} to={noteTo}
+          onFromChange={(value) => { setNoteFrom(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
+          onToChange={(value) => { setNoteTo(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} />
+        {(noteFrom || noteTo || noteSearchDraft) ? <button type="button" onClick={() => { setNoteFrom(""); setNoteTo(""); setNoteSearchDraft(""); setNoteSearch(""); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} className="h-9 text-blue-700 hover:underline">清除筛选</button> : null}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">在送货单下拉框内搜索单号或完整 PI 编号；日期范围仅筛选可选单据，不影响下方退货记录。</p>
+      {data.has_more_notes ? <p className="mt-2 text-amber-800">匹配结果较多，仅展示前 100 张；请继续输入完整单号或缩小日期范围。</p> : null}
+      {supplierId && !loading && !noteId && data.notes.length === 0 ? <p className="mt-2 text-slate-500">没有匹配的送货单，请核对单号或清除日期筛选。</p> : null}
+      {noteId && loading ? <p role="status" className="mt-3 text-slate-500">正在加载送货单来源…</p> : null}
+      {selectedNoteLoaded ? <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-950">
+        已选 {data.selected_note?.note_number} · {data.selected_note?.document_date}
+        <span className="ml-3">关联 PI：{data.related_pi_numbers?.length ? data.related_pi_numbers.join("、") : "无已关联 PI"}{data.related_pi_limited ? "（关联记录较多，请核对原单）" : ""}</span>
+      </p> : null}
     </section>
-    {canManage && noteId ? <form id="supplier-return-form" onSubmit={submitReturn} className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
+    {canManage && selectedNoteLoaded ? <form id="supplier-return-form" onSubmit={submitReturn} className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
       <div><h2 className="font-semibold">{replacementOldId ? "更正待确认退货" : "登记实际退货"}</h2><p className="mt-1 text-xs text-slate-500">来源、产品和采购价自动取原回货记录；只填写本次退货数量、日期和原因。已交货代的产品来源暂不可直接退回。</p></div>
       {replacementOldId ? <div className="flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><span>新记录提交成功时，原记录才会在同一事务中撤回；失败则保持原状。</span>
         <button type="button" onClick={() => { setReplacementOldId(""); setReplacementRestored({}); setQuantities({}); setReason(""); setRequestId(crypto.randomUUID()); }} className="underline">退出更正</button></div> : null}
@@ -175,8 +205,8 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
           className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40">{busy ? "登记中…" : replacementOldId ? "原子更正并留痕" : "确认实物退货并留痕"}</button></div>
     </form> : null}
     <section className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><h2 className="font-semibold">退货记录</h2>
-      <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, returnPage)} className="text-blue-700">刷新</button></div>
-      <div className="mt-3 space-y-2">{data.returns.map((record) => <div key={record.id} className="rounded-lg border p-3">
+      <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage)} className="text-blue-700">刷新</button></div>
+      <div className="mt-3 space-y-2">{!loading && data.returns.map((record) => <div key={record.id} className="rounded-lg border p-3">
         <div className="flex flex-wrap justify-between gap-2"><div><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
           <span className="ml-2 text-slate-500">{record.returned_on}</span><span className="ml-2 rounded bg-slate-100 px-2 py-0.5">{statusText[record.status] || record.status}</span></div>
           <strong>{currency(record.supplier_return_lines.reduce((sum, line) => sum + Number(line.amount_cny), 0))}</strong></div>
@@ -189,11 +219,10 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         {record.reversal_reason ? <p className="mt-1 text-slate-500">冲正原因：{record.reversal_reason}</p> : null}
         <div className="mt-2 flex flex-wrap gap-3">
           {canManage && ["PENDING", "DISPUTED"].includes(record.status) ? <button type="button" onClick={() => {
-            setNoteSearch(""); setNoteId(record.delivery_note_id); setReturnedOn(record.returned_on);
+            setNoteSearchDraft(""); setNoteSearch(""); setNoteFrom(""); setNoteTo(""); setNoteId(record.delivery_note_id); setReturnedOn(record.returned_on);
             setQuantities(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, String(line.quantity)])));
             setReplacementRestored(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, line.quantity])));
             setReason(record.reason); setReplacementOldId(record.id); setRequestId(crypto.randomUUID());
-            window.requestAnimationFrame(() => document.getElementById("supplier-return-form")?.scrollIntoView({ behavior: "smooth", block: "start" }));
           }} className="text-blue-700">更正并重登</button> : null}
           {canManage && ["PENDING", "DISPUTED"].includes(record.status) ? <button type="button" onClick={() => setActionDraft({ action: "CANCEL", record, note: "" })} className="text-rose-700">撤回误登记</button> : null}
           {canManage && record.status === "CREDITED" ? <button type="button" onClick={() => setActionDraft({ action: "REQUEST_REVERSAL", record, note: "" })} className="text-amber-800">申请留痕冲正</button> : null}
@@ -204,9 +233,10 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
             <button type="button" onClick={() => setActionDraft({ action: "APPROVE_REVERSAL", record, approve: false, note: "" })} className="text-rose-700">驳回冲正</button></> : null}
           {canCredit && record.status === "REVERSAL_APPROVED" ? <button type="button" onClick={() => setActionDraft({ action: "APPROVE_REVERSAL", record, approve: false, note: "" })} className="text-rose-700">撤销冲正批准</button> : null}
         </div></div>)}
-        {!loading && supplierId && data.returns.length === 0 ? <p className="rounded-lg bg-slate-50 p-3 text-slate-500">暂无退货记录。</p> : null}
+        {!loading && supplierId && data.returns.length === 0 ? <p className="rounded-lg bg-slate-50 p-3 text-slate-500">该供应商暂无退货记录。</p> : null}
+        {loading && supplierId ? <p role="status" className="rounded-lg bg-slate-50 p-3 text-slate-500">正在加载退货记录…</p> : null}
         {!supplierId ? <p className="rounded-lg bg-slate-50 p-3 text-slate-500">请先选择供应商查看退货记录。</p> : null}
-      </div>{supplierId ? <div className="mt-3 flex items-center justify-end gap-3"><button type="button" disabled={loading || returnPage <= 1}
+      </div>{supplierId && (data.returns.length > 0 || returnPage > 1) ? <div className="mt-3 flex items-center justify-end gap-3"><button type="button" disabled={loading || returnPage <= 1}
         onClick={() => setReturnPage((value) => value - 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">上一页</button>
         <span>第 {returnPage} 页</span><button type="button" disabled={loading || !data.has_more_returns}
           onClick={() => setReturnPage((value) => value + 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">下一页</button></div> : null}</section>

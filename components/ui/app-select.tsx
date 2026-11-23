@@ -36,6 +36,8 @@ export function AppSelect({
   id,
   title,
   forceSearch = false,
+  onSearchChange,
+  searchValue,
   allowCustomValue = false,
   searchMaxLength,
   openOnMount = false,
@@ -52,6 +54,8 @@ export function AppSelect({
   id?: string;
   title?: string;
   forceSearch?: boolean;
+  onSearchChange?: (value: string) => void;
+  searchValue?: string;
   allowCustomValue?: boolean;
   searchMaxLength?: number;
   openOnMount?: boolean;
@@ -98,7 +102,7 @@ export function AppSelect({
 
   function show() {
     if (disabled) return;
-    setSearch("");
+    setSearch(searchValue || "");
     setActiveIndex(Math.max(0, options.findIndex((option) => option.value === selectedValue && !option.disabled)));
     place();
     setOpen(true);
@@ -107,11 +111,11 @@ export function AppSelect({
   useEffect(() => {
     if (!openOnMount || autoOpenConsumed.current || disabled) return;
     autoOpenConsumed.current = true;
-    setSearch("");
+    setSearch(searchValue || "");
     setActiveIndex(Math.max(0, options.findIndex((option) => option.value === selectedValue && !option.disabled)));
     place();
     setOpen(true);
-  }, [openOnMount, disabled, options, selectedValue, place]);
+  }, [openOnMount, disabled, options, selectedValue, place, searchValue]);
 
   function choose(next: SelectOption) {
     if (next.disabled) return;
@@ -175,7 +179,7 @@ export function AppSelect({
   >
     {searchable ? <label className="relative mb-1 block shrink-0">
       <Search size={15} className="pointer-events-none absolute left-2.5 top-2.5 text-slate-400"/>
-      <input ref={searchInput} value={search} maxLength={searchMaxLength} onChange={(event) => { setSearch(event.target.value); setActiveIndex(0); }} placeholder={allowCustomValue ? "搜索已有项，或输入新值" : "搜索选项"} aria-label={`搜索${ariaLabel || "选项"}`} className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2 text-sm outline-none focus:border-blue-500"/>
+      <input ref={searchInput} value={search} maxLength={searchMaxLength} onChange={(event) => { setSearch(event.target.value); onSearchChange?.(event.target.value); setActiveIndex(0); }} placeholder={allowCustomValue ? "搜索已有项，或输入新值" : "搜索选项"} aria-label={`搜索${ariaLabel || "选项"}`} className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2 text-sm outline-none focus:border-blue-500"/>
     </label> : null}
     <div id={listId} role="listbox" aria-label={ariaLabel || "选择选项"} className="min-h-0 overflow-y-auto">
       {filtered.map((option, index) => <button
