@@ -36,6 +36,8 @@ assert.match(reconciliationView, /CompactDateRange label="送货日期"[\s\S]*?p
   "supplier reconciliation must share the dashboard date control and presets");
 assert.match(reconciliationView, /onClick=\{\(\) => showSupplierNotes\(supplier\.supplier_id\)\}/,
   "supplier summary must drill into that supplier's actual purchase details");
+assert.match(reconciliationView, /aria-label=\{`查看\$\{supplier\.system_code\}的\$\{supplier\.note_count\}张送货单明细`\}>查看明细<\/button>/,
+  "supplier summary must show an explicit detail action instead of relying on an unlabeled count");
 assert.match(reconciliationView, /<h2 className="font-semibold">采购明细<\/h2>/,
   "delivery-note-level rows must be clearly identified as purchase details");
 assert.match(reconciliationView, /setFilters\(\(current\) => \(\{ \.\.\.current, supplierId: id, checkStatus: "", amountFocus: "" \}\)\)/,
