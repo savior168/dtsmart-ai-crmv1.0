@@ -213,17 +213,15 @@ begin
     jsonb_build_object('id','88888888-8888-4888-8888-888888888889','item_name','Cable',
       'brand','MAC','model','C1','quality','Original','description','',
       'description_zh','数据线','quantity',2,'unit_price_cny',50,'estimated_unit_cost_cny',20));
-  req:=public.request_direct_pi_amendment(
-    '88888888-8888-4888-8888-888888888885',3,proposal,'customer requests below received quantity');
-  perform set_config('test.actor_id','88888888-8888-4888-8888-888888888882',true);
   blocked:=false;
-  begin perform public.decide_direct_pi_amendment(req.id,true,'unsafe quantity reduction');
+  begin perform public.request_direct_pi_amendment(
+    '88888888-8888-4888-8888-888888888885',3,proposal,'customer requests below received quantity');
   exception when others then blocked:=true; end;
-  if not blocked or (select status from public.pi_amendment_requests where id=req.id)<>'PENDING'
+  if not blocked
+    or exists(select 1 from public.pi_amendment_requests where sales_order_id='88888888-8888-4888-8888-888888888885' and status='PENDING')
     or (select quantity from public.stock_order_items
       where id='88888888-8888-4888-8888-888888888888')<>12 then
-    raise exception 'unsafe approval did not roll back atomically'; end if;
-  perform public.decide_direct_pi_amendment(req.id,false,'实物已回货，需先由仓库冲正');
+    raise exception 'unsafe quantity reduction was not rejected before warehouse approval'; end if;
   if (select count(*) from public.pi_amendment_requests
     where sales_order_id='88888888-8888-4888-8888-888888888885' and status='APPLIED')<>1 then
     raise exception 'rejected request consumed amendment allowance'; end if;

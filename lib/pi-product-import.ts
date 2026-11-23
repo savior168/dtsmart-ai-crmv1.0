@@ -15,11 +15,21 @@ type Columns = Partial<Record<Field, number>>;
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const text = (value: unknown) => String(value ?? "").trim();
 const currencySymbols: Record<string, string> = { "€": "EUR", "£": "GBP", "₹": "INR", "₩": "KRW", "฿": "THB", "₫": "VND", "₱": "PHP", "₴": "UAH", "₽": "RUB", "₺": "TRY", "₪": "ILS", "₦": "NGN", "R$": "BRL", "C$": "CAD", "A$": "AUD", "AU$": "AUD", "US$": "USD", "CA$": "CAD", "CN¥": "CNY", "JP¥": "JPY", "NZ$": "NZD", "HK$": "HKD", "S$": "SGD" };
-const moneyPrefix = /^(AU\$|US\$|CA\$|CN¥|JP¥|R\$|C\$|A\$|NZ\$|HK\$|S\$|¥|\$|€|£|₹|₩|฿|₫|₱|₺|₪|₦|[A-Z]{3})\s*(?=\d)/i;
+const moneyMarker = String.raw`AU\$|US\$|CA\$|CN¥|JP¥|R\$|C\$|A\$|NZ\$|HK\$|S\$|¥|\$|€|£|₹|₩|฿|₫|₱|₴|₽|₺|₪|₦|RMB|[A-Z]{3}`;
+const moneyNumber = String.raw`(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+(?:[.,]\d{1,2})?)`;
+const moneyPattern = new RegExp(`^(?:(${moneyMarker})\\s*)?(${moneyNumber})(?:\\s*(${moneyMarker}))?$`, "i");
 function currencyFromPrefix(prefix: string): string {
   if (/^(¥|CNY|RMB|CN¥)$/i.test(prefix)) return "CNY";
   if (prefix === "$" ) return "USD";
   return currencySymbols[prefix] || prefix.toUpperCase();
+}
+function explicitMoneyCurrency(value: string): string | null {
+  const match = value.normalize("NFKC").match(moneyPattern);
+  if (!match) return null;
+  const prefix = match[1] ? currencyFromPrefix(match[1]) : null;
+  const suffix = match[3] ? currencyFromPrefix(match[3]) : null;
+  if (prefix && suffix && prefix !== suffix) throw new Error(`金额前后币种标记不一致：${prefix} 与 ${suffix}`);
+  return prefix || suffix;
 }
 const normalizedHeader = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[\s*：:()（）/_-]/g, "");
 
@@ -116,8 +126,8 @@ export function detectPiPaymentCurrency(rows: unknown[][]): string | null {
     for (const row of cells) {
       if (row.length < 7 || !row.some((cell) => /^\d+$/.test(cell))) continue;
       for (const value of row) {
-        const prefix = value.normalize("NFKC").match(moneyPrefix)?.[1];
-        if (prefix) quoted.add(currencyFromPrefix(prefix));
+        const currency = explicitMoneyCurrency(value);
+        if (currency) quoted.add(currency);
       }
     }
     const foreign = [...quoted].filter((code) => code !== "CNY");
@@ -129,8 +139,8 @@ export function detectPiPaymentCurrency(rows: unknown[][]): string | null {
   const quoted = new Set<string>();
   for (const row of cells.slice(header.index + 1, header.index + 501)) {
     const price = row[header.columns.price ?? -1] || "";
-    const prefix = price.normalize("NFKC").match(moneyPrefix)?.[1];
-    if (prefix) quoted.add(currencyFromPrefix(prefix));
+    const currency = explicitMoneyCurrency(price);
+    if (currency) quoted.add(currency);
   }
   const foreign = [...quoted].filter((code) => code !== "CNY");
   if (foreign.length > 1) throw new Error(`产品单价混用 ${foreign.join("、")}，每张PI只能选择一种外币`);
@@ -175,11 +185,25 @@ export function derivePiCnyRate(rows: unknown[][], paymentCurrency: string): num
 }
 
 function moneyToken(value: string, row: number, field: string, defaultCurrency: string) {
-  const match = value.normalize("NFKC").match(/^(AU\$|US\$|CA\$|CN¥|JP¥|R\$|C\$|A\$|NZ\$|HK\$|S\$|¥|\$|€|£|₹|₩|฿|₫|₱|₺|₪|₦|[A-Z]{3})?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)$/i);
-  if (!match) throw new Error(`第${row}行${field}须填写金额，最多两位小数；可用 ¥、$ 或币种代码标明币种`);
-  const currency = !match[1] ? defaultCurrency : currencyFromPrefix(match[1]);
+  const match = value.normalize("NFKC").match(moneyPattern);
+  if (!match) throw new Error(`第${row}行${field}须填写金额，最多两位小数；币种符号或代码可放在金额前后`);
+  const prefixCurrency = match[1] ? currencyFromPrefix(match[1]) : null;
+  const suffixCurrency = match[3] ? currencyFromPrefix(match[3]) : null;
+  if (prefixCurrency && suffixCurrency && prefixCurrency !== suffixCurrency) {
+    throw new Error(`第${row}行${field}前后币种标记不一致：${prefixCurrency} 与 ${suffixCurrency}`);
+  }
+  const explicitCurrency = prefixCurrency || suffixCurrency;
+  const currency = explicitCurrency || defaultCurrency;
   if (!QUOTE_CURRENCY_CODES.has(currency)) throw new Error(`第${row}行${field}币种 ${currency} 不受系统支持`);
-  const amount = Number(match[2].replaceAll(",", ""));
+  const numericText = match[2];
+  const amountText = numericText.includes(",") && numericText.includes(".")
+    ? numericText.lastIndexOf(",") > numericText.lastIndexOf(".")
+      ? numericText.replaceAll(".", "").replace(",", ".")
+      : numericText.replaceAll(",", "")
+    : numericText.includes(",")
+      ? /,\d{1,2}$/.test(numericText) ? numericText.replace(",", ".") : numericText.replaceAll(",", "")
+      : numericText;
+  const amount = Number(amountText);
   if (!Number.isFinite(amount) || amount > 999999999999) throw new Error(`第${row}行${field}超出允许范围`);
   return { currency, amount };
 }
@@ -188,8 +212,8 @@ function moneyToken(value: string, row: number, field: string, defaultCurrency: 
 function inferHeaderlessDualColumns(rows: string[][], paymentCurrency: string) {
   for (const row of rows) {
     const tagged = row.map((value, column) => {
-      const prefix = value.normalize("NFKC").match(moneyPrefix)?.[1];
-      return prefix ? { column, currency: currencyFromPrefix(prefix) } : null;
+      const currency = explicitMoneyCurrency(value);
+      return currency ? { column, currency } : null;
     }).filter((value): value is { column: number; currency: string } => Boolean(value));
     const pairs = tagged.flatMap((foreignUnit) => foreignUnit.currency === paymentCurrency
       ? tagged.filter((cnyUnit) => cnyUnit.currency === "CNY" && cnyUnit.column !== foreignUnit.column)
@@ -219,8 +243,8 @@ function inferHeaderlessDualColumns(rows: string[][], paymentCurrency: string) {
 function inferHeaderlessSingleColumns(rows: string[][], paymentCurrency: string) {
   for (const row of rows) {
     const tagged = row.map((value, column) => {
-      const prefix = value.normalize("NFKC").match(moneyPrefix)?.[1];
-      return prefix ? { column, currency: currencyFromPrefix(prefix) } : null;
+      const currency = explicitMoneyCurrency(value);
+      return currency ? { column, currency } : null;
     }).filter((value): value is { column: number; currency: string } => Boolean(value));
     const candidates = tagged.filter((value) => value.currency === paymentCurrency);
     for (const price of candidates) {

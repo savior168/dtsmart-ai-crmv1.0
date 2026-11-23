@@ -1,5 +1,6 @@
 export type PiAmendmentLine = {
   id: string;
+  line_number?: number | null;
   item_name: string;
   brand: string;
   model: string;
@@ -15,7 +16,7 @@ export type PiAmendmentLine = {
   estimated_unit_cost_cny: number;
 };
 
-export type StockLineProgress = { received_quantity: number; shipped_quantity: number };
+export type StockLineProgress = { received_quantity: number; prepared_quantity?: number; shipped_quantity: number };
 
 export type PiLineChange = {
   id: string;
@@ -69,8 +70,21 @@ export function diffPiAmendment(
           || line.preparation_requirement !== updated.preparation_requirement
           || line.internal_note !== updated.internal_note ? ["SPEC" as const] : []),
       ];
+    const prepared = state.prepared_quantity || 0;
+    if (!Number.isSafeInteger(prepared) || prepared < 0 || prepared > state.received_quantity) {
+      throw new Error("备货进度无效");
+    }
     if (kinds.length && state.shipped_quantity > 0) {
-      throw new Error(`第 ${line.id} 项已有交货代数量，不允许修改或删除`);
+      throw new Error(`第 ${line.line_number ?? line.id} 项已有交货代数量，不允许修改或删除`);
+    }
+    if (kinds.includes("REMOVED") && (state.received_quantity > 0 || prepared > 0)) {
+      throw new Error(`第 ${line.line_number ?? line.id} 项已有回货或理货数量，不能直接删除；请先由仓库核对并处理实物`);
+    }
+    if (updated && kinds.includes("QUANTITY") && updated.quantity < Math.max(state.received_quantity, prepared)) {
+      throw new Error(`第 ${line.line_number ?? line.id} 项变更后数量不能低于已回货/理货数量（${Math.max(state.received_quantity, prepared)} 件）`);
+    }
+    if (updated && kinds.includes("REPLACED") && state.received_quantity > 0) {
+      throw new Error(`第 ${line.line_number ?? line.id} 项已有回货，不能直接替换产品类型/品牌/型号/质量；请先由仓库处理实物`);
     }
     for (const kind of kinds) changes.push({ id: line.id, kind, before: line, after: updated,
       physical_reconciliation_required: state.received_quantity > 0

@@ -41,6 +41,7 @@ assert.equal(detectPiPaymentCurrency([["PAYMENT/ METHOD :", "", "AUD"], ...audRo
 assert.equal(detectPiPaymentCurrency([["LCD", "FOR SAM", "S21", "OLED", "BLACK", "¥282", "AUD 100", "2"]]), "AUD", "no-header pasted product row infers AUD from its price token");
 assert.equal(detectPiPaymentCurrency([["LCD", "FOR SAM", "S21", "OLED", "BLACK", "￥282", "CNY 100", "2"]]), "CNY", "CNY and full-width RMB symbol map to CNY");
 assert.equal(detectPiPaymentCurrency([["LCD", "FOR SAM", "S21", "OLED", "BLACK", "¥282", "€100", "2"]]), "EUR");
+assert.equal(detectPiPaymentCurrency([["LCD", "FOR SAM", "S21", "OLED", "BLACK", "¥282", "29.19 €", "2"]]), "EUR", "formatted suffix currency must infer EUR");
 assert.equal(detectPiPaymentCurrency([["LCD", "FOR SAM", "S21", "OLED", "BLACK", "¥282", "£100", "2"]]), "GBP");
 assert.equal(detectPiPaymentCurrency([["LCD", "FOR SAM", "S21", "OLED", "BLACK", "¥282", "A$100", "2"]]), "AUD");
 assert.equal(detectPiPaymentCurrency([["LCD", "FOR SAM", "S21", "OLED", "BLACK", "¥282", "AU$100", "2"]]), "AUD");
@@ -125,6 +126,22 @@ const headerlessCny = [["LCD", "FOR SAM", "S21", "OLED", "BLACK", "CNY 100", "2"
 assert.deepEqual(parsePiProductRows(headerlessCny, 1, "CNY").map(({ unit_price_cny, unit_price_payment, quantity, estimated_unit_cost_cny }) => ({ unit_price_cny, unit_price_payment, quantity, estimated_unit_cost_cny })),
   [{ unit_price_cny: "100.00", unit_price_payment: "100.00", quantity: "2", estimated_unit_cost_cny: "80.00" }],
   "无表头人民币报价粘贴行应正确导入");
+const euroSuffixRows = [
+  ["产品类型 *", "产品品牌 *", "产品型号 *", "产品质量 *", "产品描述", "成本单价（CNY） *", "销售单价（CNY或付款币种） *", "数量 *"],
+  ["LCD", "Pulled Original", "4251488635772", "Original Pulled", "", "￥180.00", "29.19 €", "5"],
+];
+assert.equal(detectPiPaymentCurrency(euroSuffixRows), "EUR", "the supplied Excel format puts the EUR symbol after the amount");
+const euroSuffixImported = parsePiProductRows(euroSuffixRows, 1 / 6.56, "EUR");
+assert.deepEqual([euroSuffixImported[0].estimated_unit_cost_cny, euroSuffixImported[0].unit_price_payment, euroSuffixImported[0].unit_price_source],
+  ["180.00", "29.19", "PAYMENT"], "suffix EUR must preserve the numeric price and convert CNY cost independently");
+assert.deepEqual(parsePiProductRows([["LCD", "B", "M", "Q", "", "180 CNY", "EUR 29.19", "1"]], 1 / 6.56, "EUR")[0].unit_price_payment,
+  "29.19", "currency codes are accepted before or after the amount");
+assert.deepEqual(parsePiProductRows([["LCD", "B", "M", "Q", "", "180 CNY", "29,19 €", "1"]], 1 / 6.56, "EUR")[0].unit_price_payment,
+  "29.19", "European decimal-comma amounts with a suffix symbol are accepted");
+assert.deepEqual(parsePiProductRows([["LCD", "B", "M", "Q", "", "CNY 1.234,56", "EUR 29,19", "1"]], 1 / 6.56, "EUR")[0].estimated_unit_cost_cny,
+  "1234.56", "European grouping and decimal separators are parsed without losing cents");
+assert.throws(() => parsePiProductRows([["LCD", "B", "M", "Q", "", "CNY 180", "EUR 29.19 USD", "1"]], 1 / 6.56, "EUR"), /前后币种标记不一致/,
+  "conflicting prefix and suffix currencies must never be guessed");
 for (const currency of QUOTE_CURRENCY_CODES) {
   const sourceRow = [["LCD", "FOR SAM", "S21", "OLED", "BLACK", `${currency} 100`, "2", "CNY 1"]];
   assert.equal(detectPiPaymentCurrency(sourceRow), currency, `${currency} 币种代码应可从粘贴价格识别`);
@@ -149,18 +166,26 @@ if (sourcePath) {
   const source = XLSX.readFile(sourcePath);
   const sourceRows = XLSX.utils.sheet_to_json(source.Sheets[source.SheetNames[0]], { header: 1, defval: "", raw: false });
   assert.equal(hasPiProductHeader(sourceRows), true);
+  const sourceCurrency = detectPiPaymentCurrency(sourceRows) || "USD";
   const validSourceRows = sourceRows.slice(0, 35);
-  const validSource = parsePiProductRows(validSourceRows, 1 / 6.56, "USD");
+  const validSource = parsePiProductRows(validSourceRows, 1 / 6.56, sourceCurrency);
   const pastedSource = validSourceRows.map((row) => row.join("\t")).join("\r\n");
-  assert.deepEqual(parsePiProductRows(pastedSource.split(/\r?\n/).map((line) => line.split("\t")), 1 / 6.56, "USD"), validSource, "PI 原始单据复制产品区域后粘贴须与 Excel 导入一致");
-  assert.equal(validSource.length, 17);
-  assert.deepEqual([validSource[0].item_name, validSource[0].brand, validSource[0].model, validSource[0].quality, validSource[0].estimated_unit_cost_cny, validSource[0].unit_price_cny, validSource[0].quantity],
-    ["glass+oca", "IPH", "13pm", "original", "23.00", "28.00", "2"]);
-  const fullSource = parsePiProductRows(sourceRows, 1 / 6.56, "USD");
-  const sourceRow36 = fullSource.find((line) => line.source_row === 36);
-  assert.ok(sourceRow36, "原文件第36行不能因缺少必填项被丢弃");
-  assert.equal(sourceRow36.brand, "");
-  assert.equal(sourceRow36.model, "");
-  assert.ok(fullSource.length > validSource.length, "完整单据应导入第36行及其余产品");
+  assert.deepEqual(parsePiProductRows(pastedSource.split(/\r?\n/).map((line) => line.split("\t")), 1 / 6.56, sourceCurrency), validSource, "PI 原始单据复制产品区域后粘贴须与 Excel 导入一致");
+  if (sourcePath.includes("261123-")) {
+    assert.equal(sourceCurrency, "EUR", "the sample's EUR number format must be detected from its displayed cell values");
+    assert.deepEqual([validSource[0].item_name, validSource[0].brand, validSource[0].model, validSource[0].quality,
+      validSource[0].estimated_unit_cost_cny, validSource[0].unit_price_payment, validSource[0].quantity],
+    ["17142", "Pulled Original Display + Touch Unit for Apple Watch 7 - 45mm ( A2474, A2477, A2478)", "4251488635772", "Original Pulled", "180.00", "29.19", "5"]);
+  } else {
+    assert.equal(validSource.length, 17);
+    assert.deepEqual([validSource[0].item_name, validSource[0].brand, validSource[0].model, validSource[0].quality, validSource[0].estimated_unit_cost_cny, validSource[0].unit_price_cny, validSource[0].quantity],
+      ["glass+oca", "IPH", "13pm", "original", "23.00", "28.00", "2"]);
+    const fullSource = parsePiProductRows(sourceRows, 1 / 6.56, sourceCurrency);
+    const sourceRow36 = fullSource.find((line) => line.source_row === 36);
+    assert.ok(sourceRow36, "原文件第36行不能因缺少必填项被丢弃");
+    assert.equal(sourceRow36.brand, "");
+    assert.equal(sourceRow36.model, "");
+    assert.ok(fullSource.length > validSource.length, "完整单据应导入第36行及其余产品");
+  }
 }
 console.log("PI product import hotfix tests passed");

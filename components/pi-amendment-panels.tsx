@@ -18,7 +18,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
   appliedCount, canRequest, onUpdated }: {
   orderId: string; revision: number; items: Editable[];
   currency: string; fxRate: number;
-  progress: Array<{ line_number: number; received_quantity: number; shipped_quantity: number }>;
+  progress: Array<{ line_number: number; received_quantity: number; prepared_quantity: number; shipped_quantity: number }>;
   amendments: PiAmendmentRecord[]; appliedCount: number; canRequest: boolean; onUpdated: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState<Editable[] | null>(null);
@@ -127,6 +127,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
         ...(!originalById.has(row.id) ? { requirement_image_count: (imagesByItem[row.id] || []).length } : {}) }));
       const progressMap = new Map(items.map((row) => [row.id, {
         received_quantity: Number(progressByLine.get(row.line_number || -1)?.received_quantity || 0),
+        prepared_quantity: Number(progressByLine.get(row.line_number || -1)?.prepared_quantity || 0),
         shipped_quantity: Number(progressByLine.get(row.line_number || -1)?.shipped_quantity || 0),
       }]));
       const changes = diffPiAmendment(items, proposed, progressMap);
@@ -179,7 +180,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
   return <section className="border-t p-5" aria-label="PI订单变更">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h2 className="font-semibold">订单变更 · 已生效 {appliedCount}/3 次</h2>
-        <p className="mt-1 text-xs text-slate-600">仅创建人可申请；仓库确认前不改正式 PI。已交货代产品项锁定，实物需退回/重新分配的变更先挂起。</p></div>
+        <p className="mt-1 text-xs text-slate-600">仅创建人可申请，须仓库确认后生效。已交货代行不可修改；数量不得低于已回货/理货数，有实物的行不能删除或替换产品身份。</p></div>
       {canRequest ? <button type="button" onClick={() => { setError(""); setImagesByItem({}); setPendingSubmissionId(null); setResumingPendingImages(false); setResumeInitialCounts({}); setDraft(items.map((row) => ({ ...row }))); }}
         className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">申请变更</button> : null}
     </div>
@@ -196,7 +197,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
       </div>;
     })}</div>
     {error && !draft ? <p role="alert" className="mt-2 rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p> : null}
-    <AppDialog open={draft !== null} title="申请PI订单变更" description="新增产品可附理货要求图片；仓库确认前仅作为申请资料，不进入正式订单。已交货代行不能修改。" onClose={closeDraft} width="max-w-[96vw]">
+    <AppDialog open={draft !== null} title="申请PI订单变更" description="仓库确认后同步更新 PI 与备货单。已交货代行不可修改；数量不得低于已回货/理货数；有实物的行不能删除或替换产品身份。新增同类产品也会作为独立行登记。" onClose={closeDraft} width="max-w-[96vw]">
       {draft ? <form onSubmit={(event) => { event.preventDefault(); void submit(); }} className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
           <span className="rounded bg-emerald-50 px-2 py-1 text-emerald-800">新增 {addedCount}</span>
@@ -222,6 +223,11 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
               const saleChanged = original && Number(row.unit_price_cny) !== Number(original.unit_price_cny);
               const isChanged = quantityChanged || costChanged || saleChanged;
               const qty = Number(row.quantity) || 0;
+              const lineProgress = progressByLine.get(row.line_number || -1);
+              const received = Number(lineProgress?.received_quantity || 0);
+              const prepared = Number(lineProgress?.prepared_quantity || 0);
+              const minQuantity = Math.max(1, received, prepared);
+              const cannotDelete = isExisting && (received > 0 || prepared > 0 || isLocked);
               const sale = Number(row.unit_price_cny) || 0;
               const cost = Number(row.estimated_unit_cost_cny) || 0;
               const paymentPrice = currency === "CNY" ? sale : Number(row.unit_price_payment ?? (fxRate > 0 ? Math.round(sale / fxRate * 100) / 100 : 0));
@@ -233,7 +239,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
                 <td className="px-1.5 py-1.5"><input disabled={isLocked} aria-label={`第${index + 1}行成本单价（CNY）`} type="number" min="0" step="0.01" value={Number(row.estimated_unit_cost_cny)} onChange={(event) => edit(index, "estimated_unit_cost_cny", Number(event.target.value))} className={`${inputClass} w-28 ${costChanged ? "border-amber-400 !bg-amber-50" : ""}`} /></td>
                 <td className="px-1.5 py-1.5"><input disabled={isLocked} aria-label={`第${index + 1}行销售单价（CNY）`} type="number" min="0" step="0.01" value={Number(row.unit_price_cny)} onChange={(event) => edit(index, "unit_price_cny", Number(event.target.value))} className={`${inputClass} w-28 ${saleChanged ? "border-amber-400 !bg-amber-50" : ""}`} /></td>
                 {currency !== "CNY" ? <td className="whitespace-nowrap px-2 py-1.5">{currency} {paymentPrice.toFixed(2)}</td> : null}
-                <td className="px-1.5 py-1.5"><input disabled={isLocked} aria-label={`第${index + 1}行数量`} type="number" min="1" step="1" value={qty} onChange={(event) => edit(index, "quantity", Number(event.target.value))} className={`${inputClass} w-20 ${quantityChanged ? "border-amber-400 !bg-amber-50" : ""}`} /></td>
+                <td className="px-1.5 py-1.5"><input disabled={isLocked} aria-label={`第${index + 1}行数量`} type="number" min={minQuantity} step="1" value={qty} onChange={(event) => edit(index, "quantity", Number(event.target.value))} className={`${inputClass} w-20 ${quantityChanged ? "border-amber-400 !bg-amber-50" : ""}`} />{isExisting && (received || prepared) ? <span className="mt-1 block max-w-28 text-[10px] leading-4 text-amber-700">回货 {received} · 理货 {prepared}；最少 {minQuantity}</span> : null}</td>
                 <td className="whitespace-nowrap px-2 py-1.5 font-medium">¥{(sale * qty).toFixed(2)}</td>
                 {currency !== "CNY" ? <td className="whitespace-nowrap px-2 py-1.5 font-medium text-blue-700">{currency} {(paymentPrice * qty).toFixed(2)}</td> : null}
                 <td className="whitespace-nowrap px-2 py-1.5">¥{((sale - cost) * qty).toFixed(2)}</td>
@@ -243,7 +249,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
                     {(imagesByItem[row.id] || []).map((file, fileIndex) => <div key={`${file.name}-${fileIndex}`} className="flex items-center gap-1"><span className="truncate" title={file.name}>{file.name}</span>{!pendingSubmissionId ? <button type="button" onClick={() => setImagesByItem((previous) => ({ ...previous, [row.id]: (previous[row.id] || []).filter((_, index) => index !== fileIndex) }))} className="text-rose-600">移除</button> : null}</div>)}
                   </div> : null}</td>
                 <td className="px-1.5 py-1.5"><input disabled={isLocked || isExisting} aria-label={`第${index + 1}行销售备注`} value={row.internal_note || ""} onChange={(event) => edit(index, "internal_note", event.target.value)} className={`${inputClass} w-36`} /></td>
-                <td className="whitespace-nowrap px-2 py-1.5">{!isLocked ? <button type="button" title="删除该产品行" aria-label={`删除第${index + 1}行`} onClick={() => setDraft((current) => current?.filter((_, rowIndex) => rowIndex !== index) || null)} className="text-rose-600">删除</button> : "—"}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">{!isLocked ? <button type="button" disabled={cannotDelete} title={cannotDelete ? "已有回货或理货数量，不能删除" : "删除该产品行"} aria-label={`删除第${index + 1}行`} onClick={() => setDraft((current) => current?.filter((_, rowIndex) => rowIndex !== index) || null)} className="text-rose-600 disabled:cursor-not-allowed disabled:opacity-40">{cannotDelete ? "实物未清" : "删除"}</button> : "—"}</td>
               </tr>;
             })}</tbody>
           </table>
