@@ -7,6 +7,33 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const uuid = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const date = /^\d{4}-\d{2}-\d{2}$/;
 
+async function businessOrderNumbers(admin: ReturnType<typeof createAdminClient>, orderIds: string[]) {
+  const numbers = new Map<string, string>();
+  const fallbackIds = new Map<string, string>();
+  for (let offset = 0; offset < orderIds.length; offset += 100) {
+    const orders = await admin.from("stock_orders").select("id,sales_order_id,warehouse_reference_number")
+      .in("id", orderIds.slice(offset, offset + 100));
+    if (orders.error) throw orders.error;
+    for (const order of orders.data || []) {
+      if (order.warehouse_reference_number) numbers.set(order.id, order.warehouse_reference_number);
+      else if (order.sales_order_id) fallbackIds.set(order.id, order.sales_order_id);
+    }
+  }
+  const salesIds = [...new Set(fallbackIds.values())];
+  const salesNumbers = new Map<string, string>();
+  for (let offset = 0; offset < salesIds.length; offset += 100) {
+    const orders = await admin.from("sales_orders").select("id,warehouse_reference_number")
+      .in("id", salesIds.slice(offset, offset + 100));
+    if (orders.error) throw orders.error;
+    for (const order of orders.data || []) if (order.warehouse_reference_number) salesNumbers.set(order.id, order.warehouse_reference_number);
+  }
+  for (const [stockId, salesId] of fallbackIds) {
+    const number = salesNumbers.get(salesId);
+    if (number) numbers.set(stockId, number);
+  }
+  return numbers;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { supabase, account } = await requirePermission("suppliers.returns.view");
@@ -25,19 +52,34 @@ export async function GET(request: NextRequest) {
       .select("id,system_code,is_active").order("system_code").limit(1000);
     if (suppliers.error) throw suppliers.error;
     if (!supplierId) return NextResponse.json({ suppliers: suppliers.data || [], notes: [], returns: [], sources: [] });
-    // Exact PI numbers are resolved through the recorded receipt sources, not by
-    // looking for a similar-looking delivery note number.
+    // Resolve the user-entered D reference through recorded receipt sources;
+    // stock_orders.order_number is the system-generated PI identifier.
     let piNoteIds: string[] = [];
     let searchLimited = false;
     if (/^D\d{6,}$/i.test(noteSearch) || /^PI[-\d]{8,}$/i.test(noteSearch)) {
       const matchingOrders = await (noteSearch.toUpperCase().startsWith("PI")
         ? admin.from("stock_orders").select("id").eq("quote_number", noteSearch.toUpperCase()).limit(21)
-        : admin.from("stock_orders").select("id").eq("order_number", noteSearch.toUpperCase()).limit(21));
+        : admin.from("stock_orders").select("id").eq("warehouse_reference_number", noteSearch.toUpperCase()).limit(21));
       if (matchingOrders.error) throw matchingOrders.error;
       searchLimited = (matchingOrders.data || []).length > 20;
       const orderIds = (matchingOrders.data || []).slice(0, 20).map((row) => row.id);
-      if (orderIds.length) {
-        const items = await admin.from("stock_order_items").select("id").in("stock_order_id", orderIds).limit(1001);
+      if (noteSearch.toUpperCase().startsWith("D")) {
+        const salesOrders = await admin.from("sales_orders").select("id")
+          .eq("warehouse_reference_number", noteSearch.toUpperCase()).limit(21);
+        if (salesOrders.error) throw salesOrders.error;
+        searchLimited ||= (salesOrders.data || []).length > 20;
+        const salesIds = (salesOrders.data || []).slice(0, 20).map((row) => row.id);
+        if (salesIds.length) {
+          const linkedStock = await admin.from("stock_orders").select("id")
+            .in("sales_order_id", salesIds).limit(21);
+          if (linkedStock.error) throw linkedStock.error;
+          searchLimited ||= (linkedStock.data || []).length > 20;
+          orderIds.push(...(linkedStock.data || []).slice(0, 20).map((row) => row.id));
+        }
+      }
+      const uniqueOrderIds = [...new Set(orderIds)];
+      if (uniqueOrderIds.length) {
+        const items = await admin.from("stock_order_items").select("id").in("stock_order_id", uniqueOrderIds).limit(1001);
         if (items.error) throw items.error;
         searchLimited ||= (items.data || []).length >= 1000;
         const itemIds = (items.data || []).slice(0, 1000).map((row) => row.id);
@@ -72,10 +114,41 @@ export async function GET(request: NextRequest) {
         .range((returnPage - 1) * 50, returnPage * 50 - 1),
     ]);
     if (notes.error || returns.error) throw notes.error || returns.error;
+    // Show the D references beside every candidate note, not only after a
+    // warehouse user selects it. Read the recorded allocation relationship;
+    // never infer a PI from a similar delivery-note number.
+    const noteOrderNumbers: Record<string, string[]> = {};
+    const candidateNoteIds = (notes.data || []).map((row) => row.id);
+    if (candidateNoteIds.length) {
+      const allocationLinks: Array<{ delivery_note_id: string; stock_order_item_id: string }> = [];
+      for (let page = 0; page < 20; page += 1) {
+        const batch = await admin.from("supplier_receipt_allocations").select("delivery_note_id,stock_order_item_id")
+          .in("delivery_note_id", candidateNoteIds).order("id")
+          .range(page * 1000, page * 1000 + 999);
+        if (batch.error) throw batch.error;
+        allocationLinks.push(...(batch.data || []));
+        if ((batch.data || []).length < 1000) break;
+        if (page === 19) throw new Error("匹配送货单的关联产品过多，请缩小送货日期或输入更完整的单号");
+      }
+      const itemIds = [...new Set(allocationLinks.map((row) => row.stock_order_item_id).filter(Boolean))];
+      const itemOrderIds = new Map<string, string>();
+      for (let offset = 0; offset < itemIds.length; offset += 100) {
+        const items = await admin.from("stock_order_items").select("id,stock_order_id").in("id", itemIds.slice(offset, offset + 100));
+        if (items.error) throw items.error;
+        for (const item of items.data || []) if (item.stock_order_id) itemOrderIds.set(item.id, item.stock_order_id);
+      }
+      const orderNumbers = await businessOrderNumbers(admin, [...new Set(itemOrderIds.values())]);
+      for (const link of allocationLinks) {
+        const orderId = itemOrderIds.get(link.stock_order_item_id);
+        const number = orderId ? orderNumbers.get(orderId) : null;
+        if (number) (noteOrderNumbers[link.delivery_note_id] ||= []).push(number);
+      }
+      for (const noteId of Object.keys(noteOrderNumbers)) noteOrderNumbers[noteId] = [...new Set(noteOrderNumbers[noteId])].sort();
+    }
     let sources: unknown[] = [];
     let selectedNoteData: { id: string; note_number: string; document_date: string } | null = null;
-    let relatedPiNumbers: string[] = [];
-    let relatedPiLimited = false;
+    let relatedOrderNumbers: string[] = [];
+    let relatedOrdersLimited = false;
     if (noteId) {
       const selectedNote = await admin.from("supplier_delivery_notes").select("id,note_number,document_date")
         .eq("id", noteId).eq("supplier_id", supplierId).eq("number_pending", false)
@@ -85,7 +158,7 @@ export async function GET(request: NextRequest) {
       const relatedAllocations = await admin.from("supplier_receipt_allocations").select("stock_order_item_id")
         .eq("delivery_note_id", noteId).limit(1001);
       if (relatedAllocations.error) throw relatedAllocations.error;
-      relatedPiLimited = (relatedAllocations.data || []).length >= 1000;
+      relatedOrdersLimited = (relatedAllocations.data || []).length >= 1000;
       const relatedItemIds = [...new Set((relatedAllocations.data || []).slice(0, 1000)
         .map((row) => row.stock_order_item_id).filter(Boolean))];
       const relatedOrderIds = new Set<string>();
@@ -96,13 +169,8 @@ export async function GET(request: NextRequest) {
         for (const row of relatedItems.data || []) if (row.stock_order_id) relatedOrderIds.add(row.stock_order_id);
       }
       const orderIds = [...relatedOrderIds];
-      for (let offset = 0; offset < orderIds.length; offset += 100) {
-        const relatedOrders = await admin.from("stock_orders").select("order_number")
-          .in("id", orderIds.slice(offset, offset + 100)).order("order_number");
-        if (relatedOrders.error) throw relatedOrders.error;
-        relatedPiNumbers.push(...(relatedOrders.data || []).map((row) => row.order_number).filter(Boolean));
-      }
-      relatedPiNumbers = [...new Set(relatedPiNumbers)].sort();
+      relatedOrderNumbers = [...(await businessOrderNumbers(admin, orderIds)).values()];
+      relatedOrderNumbers = [...new Set(relatedOrderNumbers)].sort();
     }
     if (noteId && (account.role === "WAREHOUSE" || account.role === "ADMIN")
       && hasPermission(account, "suppliers.returns.manage") && hasPermission(account, "stock.update")
@@ -111,11 +179,15 @@ export async function GET(request: NextRequest) {
         p_supplier_id: supplierId, p_note_id: noteId,
       });
       if (result.error) throw result.error;
-      sources = Array.isArray(result.data) ? result.data : [];
+      const rows = Array.isArray(result.data) ? result.data as Array<Record<string, unknown>> : [];
+      const sourceOrderIds = [...new Set(rows.map((row) => String(row.stock_order_id || "")).filter((id) => uuid.test(id)))];
+      const sourceOrderNumbers = await businessOrderNumbers(admin, sourceOrderIds);
+      sources = rows.map((row) => ({ ...row,
+        order_reference_number: sourceOrderNumbers.get(String(row.stock_order_id || "")) || null }));
     }
-    return NextResponse.json({ suppliers: suppliers.data || [], notes: notes.data || [],
+    return NextResponse.json({ suppliers: suppliers.data || [], notes: notes.data || [], note_order_numbers: noteOrderNumbers,
       returns: returns.data || [], sources, selected_note: selectedNoteData,
-      related_pi_numbers: relatedPiNumbers, related_pi_limited: relatedPiLimited,
+      related_order_numbers: relatedOrderNumbers, related_orders_limited: relatedOrdersLimited,
       has_more_notes: (notes.data || []).length === 100 || searchLimited,
       has_more_returns: (returns.data || []).length === 50, return_page: returnPage });
   } catch (cause) {

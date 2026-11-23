@@ -28,6 +28,7 @@ export function NotificationAdminPanel() {
   const [publishing, setPublishing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
+  const [releaseNotice, setReleaseNotice] = useState("");
   const [success, setSuccess] = useState("");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -148,6 +149,7 @@ export function NotificationAdminPanel() {
   }
 
   function invalidateGeneratedDraft() {
+    setReleaseNotice("");
     setConfirming(false);
     requestId.current = null;
     if (!generatedSource) return;
@@ -162,12 +164,17 @@ export function NotificationAdminPanel() {
     if (audience === "ROLES" && !selectedRoles.length) return setError("请先选择公告接收角色");
     setGenerating(true);
     setError("");
+    setReleaseNotice("");
     setSuccess("");
     try {
       const query = new URLSearchParams({ from: releaseFrom, to: releaseTo, category: announcementType });
       if (audience === "ROLES") selectedRoles.forEach(role => query.append("role", role));
       const response = await fetch(`/api/admin/notifications/release-summary?${query}`, { cache: "no-store" });
       const body = await response.json().catch(() => ({}));
+      if (response.status === 422 && body.matched_count === 0) {
+        setReleaseNotice(body.error || "当前筛选条件下没有可提炼的正式发布变更");
+        return;
+      }
       if (!response.ok) throw new Error(body.error || "GitHub/Vercel 发布记录读取失败");
       if (!body.matched_count) throw new Error("没有符合条件的正式发布变更，未生成公告草稿。请调整时间、角色或通知类型后重试。");
       setTitle(body.title || "");
@@ -207,6 +214,7 @@ export function NotificationAdminPanel() {
   return <div className="min-w-0"><div className="space-y-5">
     <header><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><BellRing className="text-blue-600"/>通知与公告</h1><p className="mt-1 text-sm text-slate-500">仅系统管理员可修改弹窗、语音策略和发布公告；关闭弹窗不会把消息标为已读。</p></header>
     {error ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
+    {releaseNotice ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{releaseNotice}</p> : null}
     {success ? <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{success}</p> : null}
     <section className="rounded-xl border bg-white p-4 sm:p-5"><h2 className="font-semibold">通知方式</h2><p className="mt-1 text-sm text-slate-500">弹窗与语音按业务类型分组设置；通知中心的业务待办仍会送达。语音还须接收人自己开启，并由浏览器支持。</p>
       {loading ? <div className="grid min-h-28 place-items-center"><LoaderCircle className="animate-spin"/></div> : <div className="mt-4 space-y-2">{visibleGroups.map((group, index) => {

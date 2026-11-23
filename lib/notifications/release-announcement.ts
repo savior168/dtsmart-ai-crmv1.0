@@ -66,6 +66,10 @@ export function extractVerifiedChangeItems(message: string, details = ""): strin
     [/close supplier return and paid receipt correction workflows/i, "新增供应商退货登记及已付款回货来源更正流程"],
     [/return unauthorized status for PI amendment images/i, "修复 PI 变更图片的越权访问状态"],
     [/require direct evidence for AI lead acceptance and scoring/i, "修复 AI 获客评分缺少直接证据时的判定"],
+    [/streamline supplier handoffs and release notices/i, "完善仓库与财务交接通知及公告摘要"],
+    [/generate release notices beyond forty deployments/i, "公告生成不再受固定提交数量限制"],
+    [/restore explicit supplier detail action/i, "供应商采购汇总恢复查看明细入口"],
+    [/simplify supplier return lookup and date filtering/i, "优化供应商退货单据查找和日期快捷筛选"],
   ];
   const items = known.filter(([pattern]) => pattern.test(source)).map(([, summary]) => summary);
   const chinese = source.split(/[\n；;]+/)
@@ -209,6 +213,20 @@ export function explainEmptyReleaseMatch(deploymentsChecked: number, commitsChec
   if (deploymentsChecked === 0) return "Vercel 项目记录中，所选时间范围内没有匹配到该 GitHub 仓库的 Production READY 部署，因此未生成公告草稿。请核对日期范围、Vercel 项目配置及部署目标。";
   if (commitsChecked === 0) return `已从 Vercel 核验 ${deploymentsChecked} 条 Production READY 部署，但没有找到可关联的 GitHub 提交，未生成公告草稿。请检查 GitHub 仓库配置及提交读取权限。`;
   return `已核验 ${deploymentsChecked} 条正式部署状态、关联 ${commitsChecked} 条 GitHub 提交，但没有提交符合当前角色与通知类型筛选；未生成公告草稿。请调整筛选条件。`;
+}
+
+export function explainFilteredReleaseMatch(commits: ReleaseCommit[], selectedRoles: UserRole[] | null, selectedCategory: ReleaseCategory): string {
+  const eligible = selectReleaseChanges(commits, null, "ALL");
+  if (!eligible.length) return `已核验 ${commits.length} 条正式发布提交，但提交说明没有足够明确、可提炼的业务变更；请核对发布依据后手动填写公告，系统不会编造内容。`;
+  const categoryMatches = selectReleaseChanges(commits, null, selectedCategory);
+  if (!categoryMatches.length) {
+    const available = (Object.keys(RELEASE_CATEGORIES) as ReleaseCategory[])
+      .filter(category => category !== "ALL" && selectReleaseChanges(commits, null, category).length)
+      .map(category => RELEASE_CATEGORIES[category].label);
+    return `已核验 ${commits.length} 条提交，其中 ${eligible.length} 条有可提炼变更，但所选“${RELEASE_CATEGORIES[selectedCategory].label}”没有匹配项。当前可选：${available.join("、") || "无"}；可改选“全部类型”查看。`;
+  }
+  if (selectedRoles?.length) return `已核验 ${commits.length} 条提交，其中 ${categoryMatches.length} 条符合通知类型，但不适用于所选接收角色；可改选“所有启用用户”核对变更，或调整角色。`;
+  return explainEmptyReleaseMatch(commits.length, commits.length);
 }
 
 export function buildReleaseAnnouncement(commits: ReleaseCommit[], from: string, to: string, selectedRoles: UserRole[] | null, selectedCategory: ReleaseCategory) {

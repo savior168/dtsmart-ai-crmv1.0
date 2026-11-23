@@ -9,7 +9,7 @@ import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } fr
 type Supplier = { id: string; system_code: string; is_active: boolean };
 type Note = { id: string; note_number: string; document_date: string };
 type Source = { receipt_allocation_id: string; stock_order_item_id: string;
-  line_number: number; product_snapshot: Record<string, unknown>; purchase_unit_price_cny: number;
+  line_number: number; order_reference_number: string | null; product_snapshot: Record<string, unknown>; purchase_unit_price_cny: number;
   original_quantity: number; available_quantity: number; shipped_quantity: number };
 type ReturnLine = { id: string; receipt_allocation_id: string; quantity: number; purchase_unit_price_cny: number; amount_cny: number;
   supplier_receipt_allocations?: { product_snapshot: Record<string, unknown> } | null };
@@ -19,7 +19,8 @@ type ReturnRecord = { id: string; delivery_note_id: string; returned_on: string;
   supplier_return_lines: ReturnLine[] };
 type Data = { suppliers: Supplier[]; notes: Note[]; sources: Source[]; returns: ReturnRecord[];
   has_more_notes?: boolean; has_more_returns?: boolean; return_page?: number;
-  selected_note?: Note | null; related_pi_numbers?: string[]; related_pi_limited?: boolean };
+  selected_note?: Note | null; related_order_numbers?: string[]; related_orders_limited?: boolean;
+  note_order_numbers?: Record<string, string[]> };
 type Action = "REVIEW" | "CANCEL" | "REQUEST_REVERSAL" | "APPROVE_REVERSAL" | "FINALIZE_REVERSAL";
 type ActionDraft = { action: Action; record: ReturnRecord; approve?: boolean; note: string };
 type ReturnConfirmation = { payload: Record<string, unknown>; supplierCode: string; noteNumber: string;
@@ -173,8 +174,12 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         <label>送货单<AppSelect value={noteId} onChange={(event) => { setNoteId(event.target.value); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); }}
           onSearchChange={(value) => { setNoteSearchDraft(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
           forceSearch searchValue={noteSearchDraft} searchMaxLength={80} aria-label="按送货单号或订单编号查找送货单" className="mt-1 h-10 w-full rounded-lg border px-3" disabled={!supplierId || (noteFrom && noteTo ? noteFrom > noteTo : false)}>
-          <option value="">请选择送货单</option>{[...data.notes, ...(data.selected_note?.id === noteId && !data.notes.some((note) => note.id === noteId) ? [data.selected_note] : [])].map((note) => <option key={note.id} value={note.id} data-search-text={`${note.note_number} ${note.document_date} ${noteSearch}`}>
-            {note.note_number} · {note.document_date}{note.id === noteId && data.related_pi_numbers?.length ? ` · ${data.related_pi_numbers.join("、")}` : ""}</option>)}
+          <option value="">请选择送货单</option>{[...data.notes, ...(data.selected_note?.id === noteId && !data.notes.some((note) => note.id === noteId) ? [data.selected_note] : [])].map((note) => {
+            const orderNumbers = note.id === noteId && data.related_order_numbers?.length
+              ? data.related_order_numbers : data.note_order_numbers?.[note.id] || [];
+            const label = `${note.note_number} · ${note.document_date}${orderNumbers.length ? ` · ${orderNumbers.join("、")}` : ""}`;
+            return <option key={note.id} value={note.id} data-search-text={label}>{label}</option>;
+          })}
         </AppSelect></label>
       </div>
       <p className="mt-2 text-xs text-slate-500">可按送货单号或 D 开头的订单编号查找；日期仅筛选送货单。</p>
@@ -183,11 +188,11 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       {noteId && loading ? <p role="status" className="mt-3 text-slate-500">正在加载送货单来源…</p> : null}
       {selectedNoteLoaded ? <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-950">
         已选 {data.selected_note?.note_number} · {data.selected_note?.document_date}
-        <span className="ml-3">关联订单：{data.related_pi_numbers?.length ? data.related_pi_numbers.join("、") : "无"}{data.related_pi_limited ? "（仅显示部分，请核对原单）" : ""}</span>
+        <span className="ml-3">关联订单：{data.related_order_numbers?.length ? data.related_order_numbers.join("、") : "未填写 D 单号"}{data.related_orders_limited ? "（仅显示部分，请核对原单）" : ""}</span>
       </p> : null}
     </section>
     {canManage && selectedNoteLoaded ? <form id="supplier-return-form" onSubmit={submitReturn} className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
-      <div><h2 className="font-semibold">{replacementOldId ? "更正待确认退货" : "登记实际退货"}</h2><p className="mt-1 text-xs text-slate-500">来源、产品和采购价自动取原回货记录；只填写本次退货数量、日期和原因。已交货代的产品来源暂不可直接退回。</p></div>
+      <div><h2 className="font-semibold">{replacementOldId ? "更正待确认退货" : "登记实际退货"}</h2><p className="mt-1 text-xs text-slate-500">每行对应一条原回货来源；同款来自不同订单或采购价时分别登记，不合并可退数量。只填写本次退货数量、日期和原因；已交货代来源暂不可直接退回。</p></div>
       {replacementOldId ? <div className="flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><span>新记录提交成功时，原记录才会在同一事务中撤回；失败则保持原状。</span>
         <button type="button" onClick={() => { setReplacementOldId(""); setReplacementRestored({}); setQuantities({}); setReason(""); setRequestId(crypto.randomUUID()); }} className="underline">退出更正</button></div> : null}
       <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-slate-50 text-slate-600"><tr>
@@ -196,7 +201,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         const quantity = Number(quantities[source.receipt_allocation_id] || 0);
         const available = source.available_quantity + (replacementRestored[source.receipt_allocation_id] || 0);
         const disabled = source.shipped_quantity > 0 || available < 1;
-        return <tr key={source.receipt_allocation_id} className="border-t"><td className="p-2">第 {source.line_number} 项 · {productName(source.product_snapshot)}</td>
+        return <tr key={source.receipt_allocation_id} className="border-t"><td className="p-2"><span className="font-medium text-blue-800">{source.order_reference_number || "未填写 D 单号"}</span> · 第 {source.line_number} 项 · {productName(source.product_snapshot)}</td>
           <td>{currency(source.purchase_unit_price_cny)}</td><td>{available}{source.shipped_quantity > 0 ? <small className="block text-amber-700">已交货代，暂不可退</small> : null}</td>
           <td><input type="number" min={0} max={available} step={1} disabled={disabled || busy}
             value={quantities[source.receipt_allocation_id] ?? ""} placeholder="0" aria-label={`第 ${source.line_number} 项本次退货数量`}

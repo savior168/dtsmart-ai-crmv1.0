@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { buildReleaseAnnouncement, explainEmptyReleaseMatch, extractVerifiedChangeItems, inferAffectedRoles, inferReleaseCategory, inferReleaseModules } from "../lib/notifications/release-announcement.ts";
+import { readFileSync } from "node:fs";
+import { buildReleaseAnnouncement, explainEmptyReleaseMatch, explainFilteredReleaseMatch, extractVerifiedChangeItems, inferAffectedRoles, inferReleaseCategory, inferReleaseModules } from "../lib/notifications/release-announcement.ts";
 
 const customerRoles = inferAffectedRoles(["app/api/customers/public-pool/claim/route.ts", "components/customer-public-pool-view.tsx"]);
 assert.ok(customerRoles.includes("SALES") && customerRoles.includes("SUPERVISOR"));
@@ -109,5 +110,17 @@ assert.ok(boundarySummary.content.length <= 4000, `boundary summary too long: ${
 assert.match(explainEmptyReleaseMatch(0, 0), /Vercel 项目记录中.*没有匹配到.*Production READY 部署/);
 assert.match(explainEmptyReleaseMatch(2, 0), /没有找到可关联的 GitHub 提交/);
 assert.match(explainEmptyReleaseMatch(2, 1), /没有提交符合当前角色与通知类型筛选/);
+const recentReleaseTitles = [
+  "feat: streamline supplier handoffs and release notices",
+  "fix: generate release notices beyond forty deployments",
+  "fix: restore explicit supplier detail action",
+  "ui: simplify supplier return lookup and date filtering",
+];
+for (const title of recentReleaseTitles) assert.ok(extractVerifiedChangeItems(title).length, `recent deployed change must be explainable: ${title}`);
+assert.match(explainFilteredReleaseMatch([{ ...releases[0], message: "Unknown English title", details: "", changeItems: [] }], null, "ALL"), /没有足够明确/);
+assert.match(explainFilteredReleaseMatch(releases, null, "SECURITY"), /安全通知.*当前可选/);
+assert.match(explainFilteredReleaseMatch(releases, ["FINANCE"], "BUG_FIX"), /不适用于所选接收角色/);
+const noticePanel = readFileSync(new URL("../components/notification-admin-panel.tsx", import.meta.url), "utf8");
+assert.match(noticePanel, /response\.status === 422 && body\.matched_count === 0[\s\S]*setReleaseNotice/, "no matching release is an actionable empty state, not a system error");
 
 console.log("GitHub/Vercel 发布公告分类、角色筛选与来源内容回归测试通过");
