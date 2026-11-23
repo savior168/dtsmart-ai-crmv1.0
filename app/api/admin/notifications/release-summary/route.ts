@@ -96,11 +96,12 @@ export async function GET(request: NextRequest) {
       details.push(...batch);
     }
     const releases: ReleaseCommit[] = details.map(commit => ({ ...commit, affectedRoles: inferAffectedRoles(commit.files) }));
+    const extractableCount = selectReleaseChanges(releases, null, "ALL").length;
     const generated = buildReleaseAnnouncement(releases, from, to, roles, rawCategory as ReleaseCategory);
     const matched = selectReleaseChanges(releases, roles, rawCategory as ReleaseCategory);
     if (!matched.length) return NextResponse.json({ error: releases.length ? explainFilteredReleaseMatch(releases, roles, rawCategory as ReleaseCategory) : explainEmptyReleaseMatch(productionDeployments.length, releases.length), deployments_checked: productionDeployments.length, commit_count: releases.length, matched_count: 0 }, { status: 422, headers: jsonHeaders });
     if (generated.content.includes("摘要已按长度限制收敛")) return NextResponse.json({ error: "符合条件的正式发布变更过多，摘要无法完整放入公告。为避免漏报，请缩小日期范围后重新生成。", deployments_checked: productionDeployments.length, commit_count: releases.length, matched_count: matched.length }, { status: 422, headers: jsonHeaders });
-    return NextResponse.json({ ...generated, commit_count: releases.length, matched_count: matched.length, deployments_checked: productionDeployments.length, commits: matched.map(({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles }) => ({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles })), source: "已核对 GitHub 已部署提交及其可达历史与 Vercel 正式部署" }, { headers: jsonHeaders });
+    return NextResponse.json({ ...generated, commit_count: releases.length, matched_count: matched.length, deployments_checked: productionDeployments.length, commits: matched.map(({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles }) => ({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles })), source: `已核对 GitHub 已部署提交及其可达历史与 Vercel 正式部署；${extractableCount}/${releases.length} 条有可核实的业务摘要，其余测试、迁移或说明不明确的提交未自动写入` }, { headers: jsonHeaders });
   } catch (error) {
     const message = error instanceof Error ? error.message : "发布记录读取失败";
     const authStatus = authErrorStatus(message);

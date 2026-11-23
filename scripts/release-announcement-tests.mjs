@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildReleaseAnnouncement, explainEmptyReleaseMatch, explainFilteredReleaseMatch, extractVerifiedChangeItems, inferAffectedRoles, inferReleaseCategory, inferReleaseModules } from "../lib/notifications/release-announcement.ts";
+import { buildReleaseAnnouncement, explainEmptyReleaseMatch, explainFilteredReleaseMatch, extractVerifiedChangeItems, inferAffectedRoles, inferReleaseCategory, inferReleaseModules, selectReleaseChanges } from "../lib/notifications/release-announcement.ts";
 
 const customerRoles = inferAffectedRoles(["app/api/customers/public-pool/claim/route.ts", "components/customer-public-pool-view.tsx"]);
 assert.ok(customerRoles.includes("SALES") && customerRoles.includes("SUPERVISOR"));
@@ -127,5 +127,10 @@ const releaseRoute = readFileSync(new URL("../app/api/admin/notifications/releas
 assert.match(releaseRoute, /sha: latestDeployment\.sha, since, until/, "include commits reachable from the deployed tip, not just deployment SHAs");
 assert.match(releaseRoute, /deploymentBySha\.set\(item\.sha, latestDeployment\)/);
 assert.match(extractVerifiedChangeItems("feat: close supplier return and paid receipt correction workflows").join("、"), /新增供应商退货登记/);
+const historicalSupplierRelease = { ...releases[0], sha: "historical", message: "feat: verify supplier paper notes and align reconciliation drilldowns", details: "", files: ["components/supplier-reconciliation-view.tsx"], category: "FEATURE", changeItems: extractVerifiedChangeItems("feat: verify supplier paper notes and align reconciliation drilldowns") };
+assert.match(buildReleaseAnnouncement([historicalSupplierRelease], "2026-11-16", "2026-11-21", null, "FEATURE").content, /新增供应商纸单核对及对账明细查看/);
+assert.equal(selectReleaseChanges([historicalSupplierRelease], ["FINANCE"], "FEATURE").length, 1);
+assert.equal(selectReleaseChanges([historicalSupplierRelease], ["SALES"], "FEATURE").length, 0);
+assert.deepEqual(extractVerifiedChangeItems("chore: align migration version"), [], "migration bookkeeping must not be advertised as a business feature");
 
 console.log("GitHub/Vercel 发布公告分类、角色筛选与来源内容回归测试通过");
