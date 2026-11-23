@@ -60,7 +60,7 @@ assert.match(correctionMigration, /create function public\.correct_stock_item_pr
 assert.match(correctionMigration, /insert into public\.stock_order_events[\s\S]*更正原因[\s\S]*STOCK_ITEM_PROGRESS_CORRECTION/, "进度更正须追加不可覆盖的审计和状态流水");
 assert.match(correctionMigration, /line\.preparation_status <> 'PREPARING'[\s\S]*line\.received_quantity <> 0[\s\S]*line\.prepared_quantity <> 0[\s\S]*line\.shipped_quantity <> 0[\s\S]*撤回误点的开始采购/, "开始采购只允许在没有任何实物进度时撤回");
 assert.match(read("app/api/stock-orders/[id]/corrections/route.ts"), /requirePermission\("stock\.update"\)[\s\S]*correct_stock_item_progress/, "更正接口必须验证仓库更新权限并走受控数据库事务");
-assert.match(read("components/stock-order-detail-view.tsx"), /更正进度[\s\S]*更正原因（必填）[\s\S]*确认更正并记入流水/, "仓库员应有清晰的单项进度更正入口且必须填写原因");
+assert.match(read("components/stock-order-detail-view.tsx"), /更正理货进度[\s\S]*更正原因（必填）[\s\S]*确认更正并记入流水/, "仓库员应有清晰的单项理货进度更正入口且必须填写原因");
 assert.match(read("app/api/stock-orders/[id]/route.ts"), /customer_short_name,destination_country,delivery_recipient,delivery_address/, "备货详情应从对应备货单快照读取收件人与收货地址");
 assert.match(read("components/stock-order-detail-view.tsx"), /aria-label="货代收货信息"[\s\S]*仓库交货依据[\s\S]*aria-label="客户收货信息"[\s\S]*仅供参考/, "仓库详情必须分开显示货代和客户收货信息，并明确货代才是交货依据");
 assert.match(read("components/stock-order-detail-view.tsx"), /货代收货信息[\s\S]*客户收货信息[\s\S]*整单实物进度[\s\S]*整单理货要求/, "备货详情应先显示货代和客户收货模块，右侧显示实物进度和理货要求");

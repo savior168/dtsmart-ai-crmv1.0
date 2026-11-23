@@ -25,6 +25,9 @@ const shippedSourceCorrection = read("supabase/migrations/20261121160000_shipped
 const unverifiedPaperCorrection = read("supabase/migrations/20261121210000_unblock_unverified_paper_receipt_source_correction.sql");
 const shippedSourceApi = read("app/api/stock-orders/[id]/receipts/source-correction/route.ts");
 const supplierLedger = read("components/supplier-account-ledger.tsx");
+const returnAndSourceChange = read("supabase/migrations/20261123021157_supplier_returns_ledger.sql");
+const sourceChangeReview = read("components/supplier-source-change-review.tsx");
+const sourceChangeReviewApi = read("app/api/supplier-reconciliation/source-changes/route.ts");
 
 assert.match(shippedSourceCorrection, /create function public\.correct_shipped_receipt_source[\s\S]*line\.shipped_quantity=0/);
 assert.match(shippedSourceCorrection, /correction_of,correction_reason[\s\S]*-p_quantity[\s\S]*p_quantity/);
@@ -33,9 +36,13 @@ assert.match(unverifiedPaperCorrection, /source_note_paper_verifications|supplie
 assert.match(unverifiedPaperCorrection, /supplier_note_paper_verifications where delivery_note_id=destination_note\.id/);
 assert.match(unverifiedPaperCorrection, /supplier_payments where delivery_note_id=destination_note\.id[\s\S]*supplier_account_payment_allocations[\s\S]*stock_order_expense_entries/);
 assert.match(unverifiedPaperCorrection, /原送货单已有付款、包装费用或人工纸单核对记录/);
-assert.match(stock, /仅录入纸单金额不影响留痕更正/);
+assert.match(read("supabase/migrations/20261123021157_supplier_returns_ledger.sql"), /line\.prepared_quantity=0 and line\.shipped_quantity=0/);
 assert.match(shippedSourceApi, /requirePermission\("stock\.update"\)[\s\S]*stock\.procurement\.edit[\s\S]*correct_shipped_receipt_source/);
-assert.match(stock, /更正来源／分配量[\s\S]*correct_shipped_receipt_source|更正来源／分配量[\s\S]*source-correction/);
+assert.match(stock, /改正回货来源[\s\S]*source-correction/);
+assert.match(returnAndSourceChange, /create table public\.supplier_receipt_source_change_requests[\s\S]*enable row level security[\s\S]*create function public\.request_supplier_receipt_source_change[\s\S]*create function public\.review_supplier_receipt_source_change/);
+assert.match(returnAndSourceChange, /source_change_credit_cny[\s\S]*supplier_receipt_source_change_requests[\s\S]*paid_cny > due_cny\+return_credit_cny\+source_change_credit_cny/);
+assert.match(sourceChangeReviewApi, /requirePermission\("supplier\.reconciliation\.manage"\)[\s\S]*supplier\.documents\.view[\s\S]*review_supplier_receipt_source_change/);
+assert.match(sourceChangeReview, /财务核对回货来源更正[\s\S]*付款流水不变[\s\S]*确认更正并留痕/);
 assert.match(supplierLedger, /累计新增应付（不限日期）[\s\S]*供应商净应付款/);
 
 assert.match(migration, /record_supplier_receipt_pending[\s\S]*public\.record_supplier_receipt\([\s\S]*number_pending = true/);
@@ -110,4 +117,7 @@ assert.match(cron, /CRON_SECRET[\s\S]*refresh_shipped_pi_document_reminders/);
 assert.match(read("supabase/migrations/20261118060929_stock_internal_notes_server_only.sql"), /p_permission like ''supplier\.%'' or p_permission like ''suppliers\.%''/);
 assert.match(read("app/api/attachments/[id]/route.ts"), /supplier_delivery_note_id && \["SALES", "ORDER_CLERK"\]/);
 assert.match(read("app/api/stock-orders/missing-documents/route.ts"), /requirePermission\("stock\.view"\)[\s\S]*supplier\.documents\.view/);
+const returnsView = read("components/supplier-returns-view.tsx");
+assert.match(returnsView, /setReturnConfirmation\(\{ payload,[\s\S]*supplierCode:[\s\S]*noteNumber:[\s\S]*lines:[\s\S]*total, replacing:/, "实物退货提交前须汇总供应商、送货单、逐项数量及金额");
+assert.match(returnsView, /<AppDialog open=\{returnConfirmation !== null\}[\s\S]*核对无误，确认提交/, "实物退货及更正须经明确二次确认");
 console.log("supplier pending note contracts passed");

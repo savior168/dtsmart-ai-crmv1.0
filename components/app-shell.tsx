@@ -67,6 +67,7 @@ const menu = [
   { label: "采购管理", icon: ShoppingCart, defaultHref: "/stock-orders", children: [
     { label: "备货单", href: "/stock-orders", permission: "stock.view" },
     { label: "供应商档案", href: "/suppliers", permission: "suppliers.view" },
+    { label: "供应商退货", href: "/supplier-returns", permission: "suppliers.returns.view" },
     { label: "供应商对账", href: "/supplier-reconciliation", permission: "supplier.reconciliation.view" },
   ] },
   { label: "PI财务设置", icon: Settings, defaultHref: "/settings/pi-exchange-rates", children: [

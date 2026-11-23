@@ -111,6 +111,9 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "stock.view", label: "备货单", group: "采购管理", description: "查看允许范围内的采购备货单", kind: "PAGE" },
   { code: "suppliers.view", label: "供应商档案", group: "采购管理", description: "查看供应商档案；仓库仅获取可选代码", kind: "PAGE" },
   { code: "suppliers.manage", label: "维护供应商档案", group: "采购管理", description: "新增、修改和停用供应商档案", kind: "ACTION" },
+  { code: "suppliers.returns.view", label: "供应商退货", group: "采购管理", description: "查看供应商送货单的退货登记及状态", kind: "PAGE" },
+  { code: "suppliers.returns.manage", label: "登记与更正实物退货", group: "采购管理", description: "仓库登记退货、撤回未确认记录及申请冲正", kind: "ACTION" },
+  { code: "suppliers.returns.credit", label: "确认退货货款", group: "采购管理", description: "财务确认退货扣款、标记争议及审核冲正", kind: "ACTION" },
   { code: "supplier.reconciliation.view", label: "供应商对账", group: "采购管理", description: "按供应商和日期核对送货单、PI分配及应付款", kind: "PAGE" },
   { code: "supplier.reconciliation.manage", label: "登记供应商付款", group: "采购管理", description: "按已核对的送货单登记不可删除的付款流水", kind: "ACTION" },
   { code: "stock.preview", label: "预览备货单", group: "采购管理", description: "打开备货单预览页面；正式单据的导出仍需导出权限", kind: "ACTION" },
@@ -190,6 +193,7 @@ export function permissionPageCode(code: string) {
   if (code.startsWith("orders.")) return "orders.view";
   if (code.startsWith("stock.")) return "stock.view";
   if (code === "supplier.documents.manage") return "supplier.documents.view";
+  if (code.startsWith("suppliers.returns.")) return "suppliers.returns.view";
   if (code.startsWith("suppliers.")) return "suppliers.view";
   if (code.startsWith("supplier.reconciliation.")) return "supplier.reconciliation.view";
   if (code.startsWith("pi.rates.")) return "pi.rates.view";

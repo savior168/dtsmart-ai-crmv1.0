@@ -143,6 +143,7 @@ type Payload = {
   items: Item[];
   cancelled_items?: Item[];
   receipts?: Receipt[];
+  source_change_requests?: Array<{ id: string; status: "PENDING" | "APPLIED" | "REJECTED"; quantity: number; destination_note_number: string; reason: string; requested_at: string }>;
   delivery_notes?: SupplierDeliveryNoteView[];
   events: Event[];
   amendments: WarehousePiChange[];
@@ -218,7 +219,8 @@ export function StockOrderDetailView({ id }: { id: string }) {
   const [reverseDraft, setReverseDraft] = useState<{ receipt: Receipt; quantity: string; reason: string } | null>(null);
   const [receiptPriceDraft, setReceiptPriceDraft] = useState<{ receipt: Receipt; price: string; reason: string } | null>(null);
   const [sourceCorrection, setSourceCorrection] = useState<{ receipt: Receipt; quantity: string; supplierId: string;
-    supplierCode: string; noteNumber: string; documentDate: string; reason: string } | null>(null);
+    supplierCode: string; noteNumber: string; documentDate: string; reason: string; requestId: string } | null>(null);
+  const [sourceChangeNotice, setSourceChangeNotice] = useState("");
   const [receiptFocusItemId, setReceiptFocusItemId] = useState<string | null>(null);
   const [supplierOptions, setSupplierOptions] = useState<SupplierOption[]>([]);
   const [quickSupplier, setQuickSupplier] = useState<{ rowId: string; systemCode: string; shortName: string; mainProducts: string; settlementCycle: string; settlementDays: string } | null>(null);
@@ -333,7 +335,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
       return false;
     }
     await load();
-    return true;
+    return result;
   }
   async function saveDraft() {
     return request(`/api/stock-orders/${id}/draft`, "PATCH", {
@@ -780,6 +782,10 @@ export function StockOrderDetailView({ id }: { id: string }) {
     const item = items.find((row) => row.id === correction.itemId);
     const received = Number(correction.received);
     const prepared = Number(correction.prepared);
+    if (item && !correction.revertStart && prepared === item.prepared_quantity) {
+      setError("理货数量未变化；如是回货来源或数量录错，请前往回货记录核对更正");
+      return;
+    }
     if (!item || !/^\d+$/.test(correction.received) || !/^\d+$/.test(correction.prepared)
       || !Number.isSafeInteger(received) || !Number.isSafeInteger(prepared)
       || received > item.quantity || prepared > received || prepared < item.shipped_quantity
@@ -1104,7 +1110,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                       {canExecute ? <td className={`sticky right-0 z-10 border-l border-slate-200 px-2 py-2 shadow-[-4px_0_8px_-6px_#64748b] ${amendmentHighlightByLine.get(item.line_number) === "ADDED" ? "bg-emerald-50" : amendmentHighlightByLine.get(item.line_number) === "CHANGED" ? "bg-amber-50" : "bg-white"}`}><button type="button" disabled={busy || savingItemId !== null || hasUnsavedQuantity} onClick={() => setCorrection({
                         itemId: item.id, received: String(item.received_quantity), prepared: String(item.prepared_quantity),
                         supplierCode: item.warehouse_supplier_code || "", reason: "", revertStart: false,
-                      })} className="whitespace-nowrap rounded border border-amber-300 px-3 py-1.5 text-amber-800 disabled:opacity-40">更正进度</button></td> : null}
+                      })} className="whitespace-nowrap rounded border border-amber-300 px-3 py-1.5 text-amber-800 disabled:opacity-40">更正理货进度</button></td> : null}
                     </tr>
                   ))}
                 </tbody>
@@ -1134,22 +1140,23 @@ export function StockOrderDetailView({ id }: { id: string }) {
               if (!item) return null;
               const canRevertStart = item.preparation_status === "PREPARING" && item.received_quantity === 0
                 && item.prepared_quantity === 0 && item.shipped_quantity === 0;
-              return <AppDialog open title={`更正第 ${item.line_number} 项进度`} description={`${item.model || item.item_name} · 更正只追加审计流水，不删除原记录。`} width="max-w-3xl" onClose={() => { if (!busy) { setCorrection(null); setError(""); } }}>
+              const progressChanged = correction.revertStart || Number(correction.prepared) !== item.prepared_quantity;
+              return <AppDialog open title={`更正第 ${item.line_number} 项理货进度`} description={`${item.model || item.item_name} · 更正只追加审计流水，不删除原记录。`} width="max-w-3xl" onClose={() => { if (!busy) { setCorrection(null); setError(""); } }}>
                 <div className="space-y-3 text-sm" aria-label="更正单项实物进度">
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 leading-5 text-amber-950">
                     <p><strong>可更正：</strong>累计已完成理货数量；无回货、理货或交货代实物进度时，可撤回误点的“开始采购”。</p>
-                    <p className="mt-1"><strong>送货凭据不可覆盖：</strong>供应商、送货单号、日期、采购单价和累计回货须保留审计轨迹。录错时请到送货单记录冲正后按纸单重登记；涉及已理货/交货代或付款的，先核实实物与付款。</p>
-                    {data.can_edit_procurement && data.receipts?.some((receipt) => receipt.stock_order_item_id === item.id && !receipt.correction_of && receipt.remaining_quantity > 0) ? <button type="button" onClick={() => { setCorrection(null); document.getElementById("receipt-history")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} className="mt-1 font-medium text-amber-900 underline">前往送货单记录冲正</button> : null}
+                    <p className="mt-1"><strong>回货凭据需留痕：</strong>累计回货由送货单记录汇总，不在此处直接改写。尚未理货的多登记数量可冲正；实物数量没错但供应商或送货单录错，应更正来源；已付款或已核对纸单须先由财务核对。</p>
+                    {data.can_edit_procurement && data.receipts?.some((receipt) => receipt.stock_order_item_id === item.id && !receipt.correction_of && receipt.remaining_quantity > 0) ? <button type="button" onClick={() => { setCorrection(null); document.getElementById("receipt-history")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} className="mt-1 font-medium text-amber-900 underline">前往回货记录核对更正</button> : null}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <label className="min-w-0">累计已回货 <span className="text-xs text-slate-500">（送货单汇总，只读）</span><input readOnly value={correction.received} className="mt-1 h-10 w-full rounded border bg-slate-100 px-3"/></label>
-                    <label className="min-w-0">累计已完成理货 <span className="text-xs text-emerald-700">（可更正）</span><input type="number" min={item.shipped_quantity} max={item.quantity} step={1} value={correction.prepared} onChange={(event) => setCorrection((current) => current ? { ...current, prepared: event.target.value } : current)} className="mt-1 h-10 w-full rounded border bg-white px-3"/></label>
+                    <label className="min-w-0">累计已完成理货 <span className="text-xs text-emerald-700">（可更正）</span><input type="number" min={item.shipped_quantity} max={item.received_quantity} step={1} value={correction.prepared} onChange={(event) => setCorrection((current) => current ? { ...current, prepared: event.target.value } : current)} className="mt-1 h-10 w-full rounded border bg-white px-3"/></label>
                     <label className="min-w-0">供应商代码 <span className="text-xs text-slate-500">（送货单记录，只读）</span><input readOnly value={correction.supplierCode} className="mt-1 h-10 w-full rounded border bg-slate-100 px-3"/></label>
                   </div>
                   {canRevertStart ? <label className="flex items-center gap-2 text-amber-950"><input type="checkbox" checked={correction.revertStart} onChange={(event) => setCorrection((current) => current ? { ...current, revertStart: event.target.checked } : current)}/>撤回误点的“开始采购”，恢复为“待采购”（仅限尚无实物进度）</label> : null}
                   <label className="block">更正原因（必填）<textarea maxLength={1000} value={correction.reason} onChange={(event) => setCorrection((current) => current ? { ...current, reason: event.target.value } : current)} placeholder="例如：录入错误，实物已重新核对，累计理货数应为12件" className="mt-1 min-h-20 w-full rounded border bg-white px-3 py-2"/></label>
                   {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p> : null}
-                  <div className="flex justify-end gap-2 border-t pt-3"><button type="button" disabled={busy} onClick={() => setCorrection(null)} className="rounded-lg border px-4 py-2">取消</button><button type="button" disabled={busy || savingItemId !== null || hasUnsavedQuantity} onClick={() => void saveCorrection()} className="rounded-lg bg-amber-700 px-4 py-2 font-medium text-white disabled:opacity-40">{busy ? "正在保存…" : "确认更正并记入流水"}</button></div>
+                  <div className="flex justify-end gap-2 border-t pt-3"><button type="button" disabled={busy} onClick={() => setCorrection(null)} className="rounded-lg border px-4 py-2">取消</button><button type="button" disabled={busy || savingItemId !== null || hasUnsavedQuantity || !progressChanged} onClick={() => void saveCorrection()} className="rounded-lg bg-amber-700 px-4 py-2 font-medium text-white disabled:opacity-40">{busy ? "正在保存…" : "确认更正并记入流水"}</button></div>
                 </div>
               </AppDialog>;
             })() : null}
@@ -1157,7 +1164,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
           </div>
           {canExecute ? <section className="mx-5 mb-5 rounded-xl border border-blue-100 bg-blue-50/50 p-4 text-sm">
             <h2 className="font-semibold">仓库快捷操作</h2>
-            <p className="mt-1 text-slate-600">回货须逐项登记供应商代码和本次数量；送货单号可后补，补齐前不可核对纸单金额或登记付款。理货进度可自动保存。</p>
+            <p className="mt-1 text-slate-600">登记回货时记录实际数量、供应商与采购价；送货单号可后补。纸单核对须补齐真实单号及凭证，实际已付款可先登记并保留待补事项；理货数量可自动保存。</p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <input value={progressNote} onChange={(event) => setProgressNote(event.target.value)} maxLength={1000} aria-label="本次仓库进度操作说明" placeholder="本次操作说明：数量更正原因或货代交接信息" className="h-10 min-w-64 flex-1 rounded-lg border bg-white px-3"/>
               <button disabled={busy || hasUnsavedQuantity || selectedItems.every((item) => item.received_quantity >= item.quantity)} onClick={() => void openBatchReceipt()} className="h-10 rounded-lg border border-cyan-300 bg-white px-4 font-medium text-cyan-800 disabled:opacity-40">选中 {selectedItems.filter((item) => item.received_quantity < item.quantity).length} 项批量登记回货</button>
@@ -1174,9 +1181,28 @@ export function StockOrderDetailView({ id }: { id: string }) {
           {data.can_view_documents && !canViewProcurement && data.delivery_notes?.length ? <section className="mx-5 mb-5 rounded-xl border bg-white p-4 text-sm"><h2 className="font-semibold">送货单纸单凭证</h2><div className="mt-3 grid gap-2 xl:grid-cols-2">{data.delivery_notes.map((note) => <SupplierDeliveryNoteFiles key={note.id} note={note} relatedNotes={data.delivery_notes} canUpload={data.can_upload_delivery_note_files} onUploaded={() => void load()}/>)}</div></section> : null}
           {canViewProcurement && data.receipts?.length ? <section id="receipt-history" className="mx-5 mb-5 rounded-xl border bg-white p-4 text-sm">
             <h2 id="stock-receipt-records" className="scroll-mt-24 font-semibold">回货送货单记录</h2>
-            <p className="mt-1 text-xs text-slate-500">同一送货单可关联多个 PI 和产品；采购价更正按送货单产品行留痕，已付款的单据须由财务处理差额。</p>
-            <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[860px] text-left text-xs"><thead><tr className="border-b text-slate-500"><th className="py-2">产品行</th><th>供应商代码</th><th>送货单号</th><th>送货日期</th><th>本次回货</th><th>采购单价</th><th>金额</th><th>操作</th></tr></thead><tbody>{data.receipts.map((receipt) => <tr key={receipt.id} className={`border-b last:border-0 ${receiptFocusItemId === receipt.stock_order_item_id ? "bg-blue-50" : ""} ${receipt.correction_of ? "text-rose-700" : ""}`}><td className="py-2">第 {items.find((item) => item.id === receipt.stock_order_item_id)?.line_number || "—"} 项</td><td>{receipt.supplier_code}</td><td>{receipt.note_number}</td><td>{receipt.document_date}</td><td>{receipt.quantity}{receipt.correction_of ? "（冲正）" : ""}</td><td>¥{Number(receipt.purchase_unit_price_cny).toFixed(2)}</td><td>¥{(receipt.quantity * Number(receipt.purchase_unit_price_cny)).toFixed(2)}</td><td>{data.can_edit_procurement && !receipt.correction_of && receipt.remaining_quantity > 0 ? <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => { setError(""); setReceiptPriceDraft({ receipt, price: Number(receipt.purchase_unit_price_cny).toFixed(2), reason: "" }); }} className="whitespace-nowrap text-blue-700 hover:underline disabled:opacity-40">更正价格</button>{data.can_record_expense && (items.find((item) => item.id === receipt.stock_order_item_id)?.shipped_quantity || 0) > 0 ? <button type="button" disabled={busy || hasUnsavedQuantity} onClick={async () => { setError(""); setSourceCorrection({ receipt, quantity: String(receipt.remaining_quantity), supplierId: "", supplierCode: "", noteNumber: "", documentDate: receipt.document_date, reason: "" }); try { setSupplierOptions(await loadActiveSuppliers()); } catch { setError("供应商列表加载失败，请稍后重试"); } }} className="whitespace-nowrap text-amber-700 hover:underline disabled:opacity-40">更正来源／分配量</button> : null}<button type="button" disabled={busy || hasUnsavedQuantity} onClick={() => { setError(""); setReverseDraft({ receipt, quantity: String(receipt.remaining_quantity), reason: "" }); }} className="text-rose-700 hover:underline disabled:opacity-40">冲正</button></div> : "—"}</td></tr>)}</tbody></table></div>
-          <AppDialog open={sourceCorrection !== null} title="更正已交货代回货来源" description="将指定数量从错误来源转至正确供应商送货单；累计实物数量不变，新来源暂沿用原采购价。请核对新来源采购价并补传纸单照片。原单据或目标单据已有实际付款、包装费用或人工纸单核对记录时，需先由财务核对处理。仅录入纸单金额不影响留痕更正；更正后请重新核对纸单。" onClose={() => { if (!busy) { setSourceCorrection(null); setError(""); } }}>
+            <p className="mt-1 text-xs text-slate-500">同一送货单可关联多个 PI 和产品。尚未理货的多登记数量可冲正；已理货或交货代、实物数量无误但来源录错，请用“改正回货来源”。已有付款、包装费或人工纸单核对记录的单据会转交财务核实，不会直接更改账款。</p>
+            {sourceChangeNotice ? <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{sourceChangeNotice}</p> : null}
+            {data.source_change_requests?.length ? <div className="mt-2 rounded-lg border border-amber-100 bg-amber-50/50 p-2 text-xs"><strong>回货来源更正申请</strong>{data.source_change_requests.map((change) => <p key={change.id} className="mt-1">{new Date(change.requested_at).toLocaleString("zh-CN")} · {change.quantity} 件转至 {change.destination_note_number} · {change.status === "PENDING" ? "待财务核对，原账款未变" : change.status === "APPLIED" ? "财务已核准并留痕更正" : "财务已驳回，请核对后重填"}</p>)}</div> : null}
+            <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[860px] text-left text-xs">
+              <thead><tr className="border-b text-slate-500"><th className="py-2">产品行</th><th>供应商代码</th><th>送货单号</th><th>送货日期</th><th>本次回货</th><th>采购单价</th><th>金额</th><th>操作</th></tr></thead>
+              <tbody>{data.receipts.map((receipt) => {
+                const item = items.find((row) => row.id === receipt.stock_order_item_id);
+                const reversible = Math.min(receipt.remaining_quantity,
+                  Math.max(0, (item?.received_quantity || 0) - Math.max(item?.prepared_quantity || 0, item?.shipped_quantity || 0)));
+                return <tr key={receipt.id} className={`border-b last:border-0 ${receiptFocusItemId === receipt.stock_order_item_id ? "bg-blue-50" : ""} ${receipt.correction_of ? "text-rose-700" : ""}`}>
+                  <td className="py-2">第 {item?.line_number || "—"} 项</td><td>{receipt.supplier_code}</td><td>{receipt.note_number}</td>
+                  <td>{receipt.document_date}</td><td>{receipt.quantity}{receipt.correction_of ? "（冲正）" : ""}</td>
+                  <td>¥{Number(receipt.purchase_unit_price_cny).toFixed(2)}</td><td>¥{(receipt.quantity * Number(receipt.purchase_unit_price_cny)).toFixed(2)}</td>
+                  <td>{data.can_edit_procurement && !receipt.correction_of && receipt.remaining_quantity > 0 ? <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => { setError(""); setReceiptPriceDraft({ receipt, price: Number(receipt.purchase_unit_price_cny).toFixed(2), reason: "" }); }} className="whitespace-nowrap text-blue-700 hover:underline disabled:opacity-40">更正价格</button>
+                    {(item?.prepared_quantity || 0) > 0 ? <button type="button" disabled={busy || hasUnsavedQuantity} onClick={async () => { setError(""); setSourceChangeNotice(""); setSourceCorrection({ receipt, quantity: String(receipt.remaining_quantity), supplierId: "", supplierCode: "", noteNumber: "", documentDate: receipt.document_date, reason: "", requestId: crypto.randomUUID() }); try { setSupplierOptions(await loadActiveSuppliers()); } catch { setError("供应商列表加载失败，请稍后重试"); } }} className="whitespace-nowrap text-amber-700 hover:underline disabled:opacity-40">改正回货来源</button> : null}
+                    {reversible > 0 ? <button type="button" disabled={busy || hasUnsavedQuantity} onClick={() => { setError(""); setReverseDraft({ receipt, quantity: String(reversible), reason: "" }); }} className="text-rose-700 hover:underline disabled:opacity-40">冲正未理货 {reversible} 件</button>
+                      : <span className="text-amber-700" title="已理货或交货代的实物数量不能直接减少；请核对进度或更正来源">实物进度已锁定</span>}
+                  </div> : "—"}</td>
+                </tr>;
+              })}</tbody></table></div>
+          <AppDialog open={sourceCorrection !== null} title="改正已理货／交货代回货来源" description="将录错来源的指定数量转至正确供应商送货单，累计回货、理货和交货代数量不变；新来源暂沿用原采购价。请核对采购价并补传纸单。涉及付款、包装费或人工纸单核对的单据，提交后由财务审核，原付款流水不变。" onClose={() => { if (!busy) { setSourceCorrection(null); setError(""); } }}>
             {sourceCorrection ? <form className="space-y-3 text-sm" onSubmit={async (event) => {
               event.preventDefault();
               const quantity = Number(sourceCorrection.quantity);
@@ -1187,8 +1213,14 @@ export function StockOrderDetailView({ id }: { id: string }) {
                 allocation_id: sourceCorrection.receipt.id, quantity, supplier_id: sourceCorrection.supplierId,
                 note_number: sourceCorrection.noteNumber.trim(), document_date: sourceCorrection.documentDate,
                 expected_updated_at: orderVersion.current, reason: sourceCorrection.reason.trim(),
+                request_id: sourceCorrection.requestId,
               });
-              if (saved) setSourceCorrection(null);
+              if (saved) {
+                setSourceChangeNotice(saved.pending_finance
+                  ? "已提交财务核对申请；原回货来源、付款和应付金额暂未变化。财务确认后会自动留痕更正。"
+                  : "回货来源已更正，请核对新送货单采购价与纸单凭证。");
+                setSourceCorrection(null);
+              }
             }}>
               <p className="rounded-lg bg-slate-50 p-2">原来源：{sourceCorrection.receipt.supplier_code} · {sourceCorrection.receipt.note_number} · 可更正 {sourceCorrection.receipt.remaining_quantity} 件</p>
               <label className="block">转至正确来源的数量<input required type="number" min={1} max={sourceCorrection.receipt.remaining_quantity} step={1} value={sourceCorrection.quantity} onChange={(event) => setSourceCorrection((current) => current && { ...current, quantity: event.target.value })} className="mt-1 h-10 w-full rounded-lg border px-3"/></label>

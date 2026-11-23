@@ -33,7 +33,23 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       p_expected_updated_at: body.expected_updated_at,
       p_reason: reason,
     });
-    if (error) throw error;
+    if (error) {
+      const protectedNote = /原送货单已有付款、包装费用或人工纸单核对记录|目标送货单日期不符、待补号或已有付款、费用、人工核对记录/.test(error.message);
+      if (!protectedNote) throw error;
+      const requestId = typeof body.request_id === "string" ? body.request_id : "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+        throw new Error("请刷新页面后重新提交财务核对申请");
+      }
+      const pending = await supabase.rpc("request_supplier_receipt_source_change", {
+        p_request_id: requestId, p_stock_order_id: id,
+        p_allocation_id: body.allocation_id, p_quantity: quantity,
+        p_supplier_id: body.supplier_id, p_note_number: noteNumber,
+        p_document_date: date, p_expected_updated_at: body.expected_updated_at,
+        p_reason: reason,
+      });
+      if (pending.error) throw pending.error;
+      return NextResponse.json({ data: pending.data, pending_finance: true }, { status: 202 });
+    }
     return NextResponse.json({ data });
   } catch (error) {
     const message = sqlErrorMessage(error, "回货来源更正失败");

@@ -7,6 +7,7 @@ import { AppDialog } from "@/components/ui/app-dialog";
 import { SupplierDeliveryNoteFiles, type SupplierDeliveryNoteView } from "@/components/supplier-delivery-note-files";
 import { SupplierMonthlyMatrix } from "@/components/supplier-monthly-matrix";
 import { SupplierAccountLedger } from "@/components/supplier-account-ledger";
+import { SupplierSourceChangeReview } from "@/components/supplier-source-change-review";
 import { CompactDateRange } from "@/components/ui/compact-date-range";
 import { AppSelect } from "@/components/ui/app-select";
 import { AppPagination } from "@/components/ui/app-pagination";
@@ -21,6 +22,7 @@ type Payment = { id: string; amount_cny: number; paid_on: string; method: string
 type Note = { id: string; supplier_id: string; supplier_code: string; supplier_name: string;
   number_pending: boolean;
   paper_verified: boolean; paper_previously_verified: boolean; paper_verified_at: string | null;
+  return_pending_cny?: number; return_credit_cny?: number; return_credit_quantity?: number;
   settlement_cycle: string; settlement_days: number | null; settlement_terms_original?: string | null; note_number: string; document_date: string; updated_at: string;
   paper_total_cny: number | null; allocated_quantity: number; allocated_cny: number; goods_allocated_cny?: number; packaging_charges_cny?: number;
   cash_paid_reported_cny: number; paid_cny: number; unpaid_cny: number; allocations: Allocation[]; payments: Payment[]; attachments: SupplierDeliveryNoteView["attachments"] };
@@ -64,17 +66,17 @@ function noteChecks(note: Note, canViewDocuments: boolean) {
 }
 function paperMatchBasis(note: Note): "goods" | "total" | "mismatch" | "pending" {
   if (note.paper_total_cny === null) return "pending";
-  const goods = Number(note.goods_allocated_cny ?? note.allocated_cny);
+  const goods = Number(note.goods_allocated_cny ?? note.allocated_cny) + Number(note.return_credit_cny || 0);
   if (Math.abs(note.paper_total_cny - goods) <= 0.005) return "goods";
-  if (Number(note.packaging_charges_cny || 0) > 0 && Math.abs(note.paper_total_cny - Number(note.allocated_cny)) <= 0.005) return "total";
+  if (Number(note.packaging_charges_cny || 0) > 0 && Math.abs(note.paper_total_cny - Number(note.allocated_cny) - Number(note.return_credit_cny || 0)) <= 0.005) return "total";
   return "mismatch";
 }
 function PaperComparison({ note }: { note: Note }) {
   if (note.paper_total_cny === null) return <>未录入</>;
   const basis = paperMatchBasis(note);
-  const goods = Number(note.goods_allocated_cny ?? note.allocated_cny);
-  const matchLabel = basis === "goods" ? "与产品货款一致" : "含包装费金额一致";
-  return <>{money(note.paper_total_cny)}<small className={`block ${basis === "mismatch" ? "text-amber-700" : "text-emerald-700"}`}>{basis === "mismatch" ? `与应付差额 ${money(note.paper_total_cny - Number(note.allocated_cny))}` : `${matchLabel}${note.paper_verified ? "" : " · 待核对"}`}</small>{Number(note.packaging_charges_cny || 0) > 0 ? <small className="block text-slate-500">产品货款 {money(goods)} · 包装费 {money(note.packaging_charges_cny || 0)}</small> : null}</>;
+  const goods = Number(note.goods_allocated_cny ?? note.allocated_cny) + Number(note.return_credit_cny || 0);
+  const matchLabel = basis === "goods" ? "与原纸单产品货款一致" : "与原纸单含包装费金额一致";
+  return <>{money(note.paper_total_cny)}<small className={`block ${basis === "mismatch" ? "text-amber-700" : "text-emerald-700"}`}>{basis === "mismatch" ? `与原纸单差额 ${money(note.paper_total_cny - Number(note.allocated_cny) - Number(note.return_credit_cny || 0))}` : `${matchLabel}${note.paper_verified ? "" : " · 待核对"}`}</small>{Number(note.return_credit_cny || 0) > 0 ? <small className="block text-amber-800">已确认退货抵扣 {money(note.return_credit_cny || 0)} · 净应付 {money(note.allocated_cny)}</small> : null}{Number(note.packaging_charges_cny || 0) > 0 ? <small className="block text-slate-500">原产品货款 {money(goods)} · 包装费 {money(note.packaging_charges_cny || 0)}</small> : null}</>;
 }
 function groupAllocations(allocations: Allocation[]) {
   const groups = new Map<string, { piId: string; piNumber: string; systemPiNumber: string; items: Allocation[]; quantity: number; amount: number }>();
@@ -98,12 +100,14 @@ function NoteDetails({ note }: { note: Note }) {
         {group.items.map((item) => <tr key={item.id} className="border-b last:border-0"><td className="py-2 pl-4 text-slate-700">{item.product}{item.correction_of ? <small className="block text-rose-700">冲正原记录 {item.correction_of.slice(0, 8)} · {item.correction_reason}</small> : null}</td><td>{item.quantity}</td><td>{money(item.unit_price_cny)}</td><td>{money(item.amount_cny)}</td></tr>)}
       </Fragment>)}</tbody>
       <tfoot>
-        <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900"><th className="py-2 text-left">产品货款合计（不含包装费）</th><td>{note.allocated_quantity}</td><td>—</td><td>{money(Number(note.goods_allocated_cny ?? note.allocated_cny))}</td></tr>
+        <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold text-slate-900"><th className="py-2 text-left">原纸单产品货款（不含包装费）</th><td>{note.allocated_quantity + Number(note.return_credit_quantity || 0)}</td><td>—</td><td>{money(Number(note.goods_allocated_cny ?? note.allocated_cny) + Number(note.return_credit_cny || 0))}</td></tr>
         {Number(note.packaging_charges_cny || 0) > 0 ? <tr className="bg-slate-50 text-amber-800"><th className="py-1.5 text-left font-medium">关联包装费</th><td>—</td><td>—</td><td>{money(note.packaging_charges_cny || 0)}</td></tr> : null}
+        {Number(note.return_credit_cny || 0) > 0 ? <tr className="bg-amber-50 text-amber-900"><th className="py-1.5 text-left font-medium">已确认退货抵扣（原纸单不变）</th><td>−{note.return_credit_quantity || 0}</td><td>—</td><td>−{money(note.return_credit_cny || 0)}</td></tr> : null}
         <tr className="border-t bg-blue-50 font-semibold text-blue-900"><th className="py-2 text-left">本送货单应付合计</th><td>{note.allocated_quantity}</td><td>—</td><td>{money(note.allocated_cny)}</td></tr>
       </tfoot>
     </table></div>
     {groups.length === 0 ? <p className="mt-2 text-xs text-amber-700">这张送货单尚未关联 PI。</p> : null}
+    {Number(note.return_pending_cny || 0) > 0 ? <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-800">仓库已登记实物退货 {money(note.return_pending_cny || 0)}，待财务确认后才抵扣应付。</p> : null}
     <h4 className="mt-4 font-medium">付款流水</h4>
     {note.payments.length ? note.payments.map((entry) => <p key={entry.id} className="mt-1 text-xs">{entry.paid_on} · {money(entry.amount_cny)} · {entry.method} · 依据 {entry.reference || "未填写"}{entry.source === "ACCOUNT" ? <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-blue-800">供应商总账付款分配，未重复付款</span> : null}{entry.documents_pending_at_payment ? <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">付款时单据待补</span> : null}</p>) : <p className="mt-1 text-xs text-slate-500">暂无已确认付款</p>}
   </div>;
@@ -339,11 +343,13 @@ export function SupplierReconciliationView({ canRecordPayment, canViewAccount = 
       setError("这张纸单已核对；如需更正，请先修改纸单金额"); return;
     }
     if (paperDraft.acknowledged && (!canViewAccount || !canViewDocuments
-      || !paperDraft.note.attachments.length || paperDraft.note.allocated_quantity <= 0)) {
+      || !paperDraft.note.attachments.length
+      || paperDraft.note.allocated_quantity + Number(paperDraft.note.return_credit_quantity || 0) <= 0)) {
       setError("资料或权限不完整，暂不能确认纸单已核对"); return;
     }
-    const goods = Number(paperDraft.note.goods_allocated_cny ?? paperDraft.note.allocated_cny);
-    const due = Number(paperDraft.note.allocated_cny);
+    const returnCredit = Number(paperDraft.note.return_credit_cny || 0);
+    const goods = Number(paperDraft.note.goods_allocated_cny ?? paperDraft.note.allocated_cny) + returnCredit;
+    const due = Number(paperDraft.note.allocated_cny) + returnCredit;
     if (paperDraft.acknowledged && Math.abs(Number(paperDraft.amount) - goods) > 0.005
       && Math.abs(Number(paperDraft.amount) - due) > 0.005) {
       setError("纸单金额与产品货款及含包装费应付金额均不一致，请取消勾选后仅保存金额，待查清差异再核对"); return;
@@ -367,7 +373,7 @@ export function SupplierReconciliationView({ canRecordPayment, canViewAccount = 
     if (paperDraft.acknowledged) {
       const response = await fetch(`/api/supplier-reconciliation/notes/${paperDraft.note.id}/verify`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paper_quantity: paperDraft.note.allocated_quantity,
+        body: JSON.stringify({ paper_quantity: paperDraft.note.allocated_quantity + Number(paperDraft.note.return_credit_quantity || 0),
           expected_updated_at: version, acknowledged: true }),
       }).catch(() => null);
       const body = response ? await response.json().catch(() => ({})) : {};
@@ -391,6 +397,7 @@ export function SupplierReconciliationView({ canRecordPayment, canViewAccount = 
       <button type="button" onClick={reset} className="h-10 rounded-lg border px-3 text-slate-700">重置</button>
     </div><p className="mt-2 text-xs text-slate-500">顶部供应商包含已录总账的供应商；日期、供应商及搜索词作用于送货单汇总和明细。选中无本期送货单的供应商时，明细可能为零，但其历史账款仍可在总账查看。核对状态筛选位于采购明细区，和金额卡片一样只改变明细，不改变汇总。</p></section>
     {error && !payment ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
+    {canViewAccount && canRecordPayment && canViewDocuments ? <SupplierSourceChangeReview onApplied={() => { void load(); }} /> : null}
     {canViewAccount ? <SupplierAccountLedger canRecordPayment={canRecordPayment}
       selectedSupplierId={filters.supplierId} onLedgerChange={() => { void load(); }} onSupplierOptions={setAccountSupplierOptions} /> : null}
     <section className="space-y-2" aria-label="供应商对账概览">
@@ -438,7 +445,7 @@ export function SupplierReconciliationView({ canRecordPayment, canViewAccount = 
     <AppDialog open={paperDraft !== null} title="核对纸单" description="先用列表中的预览与展开明细核对纸单及关联 PI。未勾选时仅保存金额；勾选后，系统会再次校验单据资料、数量和金额并留存核对记录。" onClose={() => { if (!busy) { setPaperDraft(null); setError(""); } }}>
       {paperDraft ? <form onSubmit={(event) => { event.preventDefault(); void submitPaperReview(); }} className="space-y-3 text-sm">
         <p className="font-medium">{paperDraft.note.supplier_code} · {paperDraft.note.note_number}</p>
-        <p className="rounded-lg bg-slate-50 p-3 text-slate-700">关联回货 {paperDraft.note.allocated_quantity} 件 · 产品货款 {money(Number(paperDraft.note.goods_allocated_cny ?? paperDraft.note.allocated_cny))} · 含包装费应付 {money(paperDraft.note.allocated_cny)}</p>
+        <p className="rounded-lg bg-slate-50 p-3 text-slate-700">原纸单回货 {paperDraft.note.allocated_quantity + Number(paperDraft.note.return_credit_quantity || 0)} 件 · 原产品货款 {money(Number(paperDraft.note.goods_allocated_cny ?? paperDraft.note.allocated_cny) + Number(paperDraft.note.return_credit_cny || 0))} · 原含包装费金额 {money(Number(paperDraft.note.allocated_cny) + Number(paperDraft.note.return_credit_cny || 0))}</p>
         <label className="block">纸质送货单金额（CNY，必填）<input required inputMode="decimal" value={paperDraft.amount} onChange={(event) => setPaperDraft((current) => current && { ...current, amount: event.target.value })} className="mt-1 h-10 w-full rounded border px-3"/></label>
         <label className="block">录入／更正说明（选填）<textarea maxLength={500} value={paperDraft.reason} onChange={(event) => setPaperDraft((current) => current && { ...current, reason: event.target.value })} className="mt-1 min-h-16 w-full rounded border px-3 py-2"/></label>
         {canViewAccount && canViewDocuments ? <label className="flex items-start gap-2 rounded-lg bg-blue-50 p-3"><input type="checkbox" checked={paperDraft.acknowledged} onChange={(event) => setPaperDraft((current) => current && { ...current, acknowledged: event.target.checked })} className="mt-1"/><span>我已对照纸单影像核对供应商、送货单号及关联 PI 的产品、数量和金额，确认一致。</span></label> : null}

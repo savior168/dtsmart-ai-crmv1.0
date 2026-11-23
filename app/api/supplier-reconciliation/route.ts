@@ -59,6 +59,21 @@ export async function GET(request: NextRequest) {
       .select("id,number_pending,updated_at").in("id", notes.map((note) => note.id)) : { data: [], error: null };
     if (pendingResult.error) throw pendingResult.error;
     const pendingById = new Map((pendingResult.data || []).map((row) => [row.id, row]));
+    const returnResult = notes.length ? await admin.from("supplier_returns")
+      .select("delivery_note_id,status,supplier_return_lines(quantity,amount_cny)")
+      .in("delivery_note_id", notes.map((note) => note.id))
+      .in("status", ["PENDING", "DISPUTED", "CREDITED", "REVERSAL_REQUESTED", "REVERSAL_APPROVED"])
+      : { data: [], error: null };
+    if (returnResult.error) throw returnResult.error;
+    const returnsByNote = new Map<string, { pending_cny: number; credit_cny: number; credit_quantity: number }>();
+    for (const entry of returnResult.data || []) {
+      const current = returnsByNote.get(entry.delivery_note_id) || { pending_cny: 0, credit_cny: 0, credit_quantity: 0 };
+      const amount = (entry.supplier_return_lines || []).reduce((sum, line) => sum + Number(line.amount_cny), 0);
+      const quantity = (entry.supplier_return_lines || []).reduce((sum, line) => sum + Number(line.quantity), 0);
+      if (["PENDING", "DISPUTED"].includes(entry.status)) current.pending_cny += amount;
+      else { current.credit_cny += amount; current.credit_quantity += quantity; }
+      returnsByNote.set(entry.delivery_note_id, current);
+    }
     const attachmentResult = canViewDocuments && notes.length ? await admin.from("attachments")
       .select("id,supplier_delivery_note_id,filename,mime_type,size_bytes,created_at")
       .in("supplier_delivery_note_id", notes.map((note) => note.id)).is("supplier_photo_superseded_at", null).order("created_at") : { data: [] as Array<{ id: string; supplier_delivery_note_id: string | null; filename: string; mime_type: string; size_bytes: number; created_at: string }>, error: null };
@@ -102,6 +117,9 @@ export async function GET(request: NextRequest) {
       paper_verified: Boolean(verificationByNote.get(note.id)?.verified),
       paper_previously_verified: Boolean(verificationByNote.get(note.id)?.previously_verified),
       paper_verified_at: verificationByNote.get(note.id)?.confirmed_at || null,
+      return_pending_cny: returnsByNote.get(note.id)?.pending_cny || 0,
+      return_credit_cny: returnsByNote.get(note.id)?.credit_cny || 0,
+      return_credit_quantity: returnsByNote.get(note.id)?.credit_quantity || 0,
       updated_at: pendingById.get(note.id)?.updated_at || (note as { updated_at?: string }).updated_at,
       attachments: attachmentsByNote.get(note.id) || [],
       payments: [...((note as { payments?: Array<{ id: string }> }).payments || []).map((payment) => ({

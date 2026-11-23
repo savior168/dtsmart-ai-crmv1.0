@@ -128,6 +128,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     let expenseCorrections: Array<{ id: string; shipment_id: string; expense_type: string; previous_cny: number; revised_cny: number; supplier_id: string | null; delivery_note_id: string | null; expense_item: string | null; description: string | null; reason: string; created_at: string }> = [];
     let shipments = null;
     let receipts: Array<{ id: string; stock_order_item_id: string; quantity: number; purchase_unit_price_cny: number; note_number: string; number_pending: boolean; document_date: string; supplier_code: string; correction_of: string | null; remaining_quantity: number }> = [];
+    let sourceChangeRequests: Array<{ id: string; status: string; quantity: number; destination_note_number: string; reason: string; requested_at: string }> = [];
     let deliveryNotes: Array<{ id: string; supplier_code: string; note_number: string; number_pending: boolean; updated_at: string; document_date: string; attachments: Array<{ id: string; filename: string; mime_type: string | null; size_bytes: number | null; created_at: string }> }> = [];
     let shipmentFeatureReady = false;
     if (!hideSupplierCode && hasPermission(account, "stock.update")) {
@@ -157,7 +158,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     if ((canViewProcurement || canViewDocuments) && visibleItems.length) {
       const admin = createAdminClient();
       const allocations = await admin.from("supplier_receipt_allocations")
-        .select("id,stock_order_item_id,delivery_note_id,quantity,purchase_unit_price_cny,correction_of")
+        .select("id,stock_order_item_id,delivery_note_id,quantity,purchase_unit_price_cny,correction_of,return_reversal_of")
         .in("stock_order_item_id", visibleItems.map((item) => item.id))
         .order("recorded_at", { ascending: false });
       if (allocations.error && !["42P01", "PGRST205"].includes(allocations.error.code || "")) throw allocations.error;
@@ -182,10 +183,16 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
         attachmentsByNoteId.set(row.supplier_delivery_note_id!, list);
       }
       const reversedById = new Map<string, number>();
+      const correctionSourceById = new Map((allocations.data || []).filter((row) => row.correction_of)
+        .map((row) => [row.id, row.correction_of]));
       for (const row of allocations.data || []) if (row.correction_of) {
         reversedById.set(row.correction_of, (reversedById.get(row.correction_of) || 0) - row.quantity);
       }
-      receipts = canViewProcurement ? (allocations.data || []).map((row) => {
+      for (const row of allocations.data || []) if (row.return_reversal_of) {
+        const originalId = correctionSourceById.get(row.return_reversal_of);
+        if (originalId) reversedById.set(originalId, (reversedById.get(originalId) || 0) - row.quantity);
+      }
+      receipts = canViewProcurement ? (allocations.data || []).filter((row) => !row.return_reversal_of).map((row) => {
         const note = notesById.get(row.delivery_note_id);
         return { id: row.id, stock_order_item_id: row.stock_order_item_id,
           quantity: row.quantity, purchase_unit_price_cny: row.purchase_unit_price_cny,
@@ -201,6 +208,13 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
         attachments: (attachmentsByNoteId.get(note.id) || []).filter((file) => !file.supplier_photo_superseded_at),
         superseded_attachments: (attachmentsByNoteId.get(note.id) || []).filter((file) => Boolean(file.supplier_photo_superseded_at)) })) : [];
     }
+    if (!hideSupplierCode && hasPermission(account, "stock.update") && canViewProcurement) {
+      const changes = await createAdminClient().from("supplier_receipt_source_change_requests")
+        .select("id,status,quantity,destination_note_number,reason,requested_at")
+        .eq("stock_order_id", id).order("requested_at", { ascending: false }).limit(30);
+      if (changes.error) throw changes.error;
+      sourceChangeRequests = changes.data || [];
+    }
     const warehouseEditor = !hideSupplierCode && (hasPermission(account, "stock.update")
       || hasPermission(account, "stock.prepare") || hasPermission(account, "stock.submit"));
     const recalledPi = order.status === "DRAFT" && Boolean(order.warehouse_reference_number);
@@ -208,7 +222,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     const privateOrderNote = !hideSupplierCode ? await createAdminClient().from("stock_orders")
       .select("status_note").eq("id", id).single() : null;
     if (privateOrderNote?.error) throw privateOrderNote.error;
-    return NextResponse.json({ order: { ...order, status_note: privateOrderNote?.data?.status_note || null, order_change_note: piDelivery.data?.confirmation_note || null, customer_name_snapshot: piDelivery.data?.customer_name_snapshot || null, forwarder_address: piDelivery.data?.forwarder_address || null, forwarder_recipient: piDelivery.data?.forwarder_recipient || null, forwarder_phone: piDelivery.data?.forwarder_phone || null, pi_created_at: piDelivery.data?.created_at || null, pi_preparer: piPreparer?.data || null, customer_name: customerNames.get(order.sales_order_id) || null, sales: order.sales || salesOwner?.data || null }, items: visibleItems, cancelled_items: (items || []).filter((item) => Boolean(item.pi_amendment_cancelled_at)).map((item) => redactWarehouseNote ? { ...item, internal_note: null } : item), amendment_highlights: amendmentHighlights, requirement_attachments: resolvePiRequirementAttachments(requirementAttachments.data || [], activePiItems.data || []), receipts, delivery_notes: deliveryNotes, amendments, events: scopedEvents, event_count: eventCount || 0, ...(warehouseEditor ? { expenses, expense_entries: expenseEntries, expense_entry_corrections: expenseEntryCorrections, expense_corrections: expenseCorrections, shipments, shipment_feature_ready: shipmentFeatureReady } : {}), can_export: hasPermission(account, "stock.export") && !["DRAFT", "CANCELLED"].includes(order.status), can_preview: hasPermission(account, "stock.preview"), can_view_pi: account.role !== "WAREHOUSE" && hasPermission(account,"orders.view"), recalled_pi: recalledPi, can_prepare: warehouseEditor && hasPermission(account,"stock.prepare") && order.status==="DRAFT" && !recalledPi, can_submit: warehouseEditor && hasPermission(account, "stock.submit") && order.status==="DRAFT" && !recalledPi, can_update: warehouseEditor && hasPermission(account, "stock.update") && order.status!=="DRAFT", can_edit_receiving: warehouseEditor && hasPermission(account,"stock.update") && ["WAITING","PREPARING","RECEIVED","SORTING","SHORTAGE"].includes(order.status), can_view_procurement: canViewProcurement, can_view_documents: canViewDocuments, can_view_supplier_code: !hideSupplierCode, can_record_expense: ["WAREHOUSE", "ADMIN"].includes(account.role) && warehouseEditor && hasPermission(account, "stock.update") && !order.archived_at && !["DRAFT", "CANCELLED"].includes(order.status), can_edit_procurement: canViewProcurement && !order.archived_at && !["DRAFT", "CANCELLED"].includes(order.status), can_upload_delivery_note_files: canManageDocuments, can_manage_suppliers: hasPermission(account, "suppliers.manage"), allowed_statuses:transitions[order.status]||[] });
+    return NextResponse.json({ order: { ...order, status_note: privateOrderNote?.data?.status_note || null, order_change_note: piDelivery.data?.confirmation_note || null, customer_name_snapshot: piDelivery.data?.customer_name_snapshot || null, forwarder_address: piDelivery.data?.forwarder_address || null, forwarder_recipient: piDelivery.data?.forwarder_recipient || null, forwarder_phone: piDelivery.data?.forwarder_phone || null, pi_created_at: piDelivery.data?.created_at || null, pi_preparer: piPreparer?.data || null, customer_name: customerNames.get(order.sales_order_id) || null, sales: order.sales || salesOwner?.data || null }, items: visibleItems, cancelled_items: (items || []).filter((item) => Boolean(item.pi_amendment_cancelled_at)).map((item) => redactWarehouseNote ? { ...item, internal_note: null } : item), amendment_highlights: amendmentHighlights, requirement_attachments: resolvePiRequirementAttachments(requirementAttachments.data || [], activePiItems.data || []), receipts, source_change_requests: sourceChangeRequests, delivery_notes: deliveryNotes, amendments, events: scopedEvents, event_count: eventCount || 0, ...(warehouseEditor ? { expenses, expense_entries: expenseEntries, expense_entry_corrections: expenseEntryCorrections, expense_corrections: expenseCorrections, shipments, shipment_feature_ready: shipmentFeatureReady } : {}), can_export: hasPermission(account, "stock.export") && !["DRAFT", "CANCELLED"].includes(order.status), can_preview: hasPermission(account, "stock.preview"), can_view_pi: account.role !== "WAREHOUSE" && hasPermission(account,"orders.view"), recalled_pi: recalledPi, can_prepare: warehouseEditor && hasPermission(account,"stock.prepare") && order.status==="DRAFT" && !recalledPi, can_submit: warehouseEditor && hasPermission(account, "stock.submit") && order.status==="DRAFT" && !recalledPi, can_update: warehouseEditor && hasPermission(account, "stock.update") && order.status!=="DRAFT", can_edit_receiving: warehouseEditor && hasPermission(account,"stock.update") && ["WAITING","PREPARING","RECEIVED","SORTING","SHORTAGE"].includes(order.status), can_view_procurement: canViewProcurement, can_view_documents: canViewDocuments, can_view_supplier_code: !hideSupplierCode, can_record_expense: ["WAREHOUSE", "ADMIN"].includes(account.role) && warehouseEditor && hasPermission(account, "stock.update") && !order.archived_at && !["DRAFT", "CANCELLED"].includes(order.status), can_edit_procurement: canViewProcurement && !order.archived_at && !["DRAFT", "CANCELLED"].includes(order.status), can_upload_delivery_note_files: canManageDocuments, can_manage_suppliers: hasPermission(account, "suppliers.manage"), allowed_statuses:transitions[order.status]||[] });
   } catch (error) {
     const message = sqlErrorMessage(error, "备货单详情加载失败");
     return NextResponse.json({ error: message }, { status: authErrorStatus(message) || 400 });
