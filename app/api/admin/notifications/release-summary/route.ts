@@ -43,10 +43,13 @@ export async function GET(request: NextRequest) {
     for (const deployment of productionDeployments) {
       if (!deploymentBySha.has(deployment.sha)) deploymentBySha.set(deployment.sha, deployment);
     }
-    if (deploymentBySha.size > 40) return NextResponse.json({ error: "所选时段包含超过 40 个不同的正式发布提交，单条公告无法完整清晰呈现。请缩小日期范围后生成，系统不会静默省略变更。" }, { status: 400, headers: jsonHeaders });
-
-    const details = await Promise.all([...deploymentBySha.entries()].map(async ([shaKey, deployment]) => {
-      const detailResponse = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(shaKey)}`, { headers: { ...(githubToken ? { Authorization: `Bearer ${githubToken}` } : {}), Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, cache: "no-store" });
+    const deploymentEntries = [...deploymentBySha.entries()];
+    const details: Array<Omit<ReleaseCommit, "affectedRoles">> = [];
+    // Keep GitHub requests bounded without treating the number of deployments
+    // as a limit on the (deduplicated) announcement content.
+    for (let offset = 0; offset < deploymentEntries.length; offset += 8) {
+      const batch = await Promise.all(deploymentEntries.slice(offset, offset + 8).map(async ([shaKey, deployment]) => {
+        const detailResponse = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(shaKey)}`, { headers: { ...(githubToken ? { Authorization: `Bearer ${githubToken}` } : {}), Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, cache: "no-store" });
       if (!detailResponse.ok) throw new Error(detailResponse.status === 404
         ? `GitHub 返回 404：无法访问 ${repository} 的提交 ${shaKey.slice(0, 7)}。请确认 GITHUB_REPOSITORY 正确，并检查 GITHUB_TOKEN 是否有该私有仓库的只读代码权限。`
         : `GitHub 提交详情读取失败（HTTP ${detailResponse.status}）`);
@@ -69,7 +72,9 @@ export async function GET(request: NextRequest) {
         category: inferReleaseCategory(message),
         changeItems: extractVerifiedChangeItems(message, details),
       } satisfies Omit<ReleaseCommit, "affectedRoles">;
-    }));
+      }));
+      details.push(...batch);
+    }
     const releases: ReleaseCommit[] = details.map(commit => ({ ...commit, affectedRoles: inferAffectedRoles(commit.files) }));
     const generated = buildReleaseAnnouncement(releases, from, to, roles, rawCategory as ReleaseCategory);
     const matched = selectReleaseChanges(releases, roles, rawCategory as ReleaseCategory);
