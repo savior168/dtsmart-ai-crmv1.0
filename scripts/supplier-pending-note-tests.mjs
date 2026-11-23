@@ -25,7 +25,7 @@ const shippedSourceCorrection = read("supabase/migrations/20261121160000_shipped
 const unverifiedPaperCorrection = read("supabase/migrations/20261121210000_unblock_unverified_paper_receipt_source_correction.sql");
 const shippedSourceApi = read("app/api/stock-orders/[id]/receipts/source-correction/route.ts");
 const supplierLedger = read("components/supplier-account-ledger.tsx");
-const returnAndSourceChange = read("supabase/migrations/20261123021157_supplier_returns_ledger.sql");
+const returnAndSourceChange = read("supabase/migrations/20261123033321_supplier_returns_ledger.sql");
 const sourceChangeReview = read("components/supplier-source-change-review.tsx");
 const sourceChangeReviewApi = read("app/api/supplier-reconciliation/source-changes/route.ts");
 
@@ -36,7 +36,7 @@ assert.match(unverifiedPaperCorrection, /source_note_paper_verifications|supplie
 assert.match(unverifiedPaperCorrection, /supplier_note_paper_verifications where delivery_note_id=destination_note\.id/);
 assert.match(unverifiedPaperCorrection, /supplier_payments where delivery_note_id=destination_note\.id[\s\S]*supplier_account_payment_allocations[\s\S]*stock_order_expense_entries/);
 assert.match(unverifiedPaperCorrection, /原送货单已有付款、包装费用或人工纸单核对记录/);
-assert.match(read("supabase/migrations/20261123021157_supplier_returns_ledger.sql"), /line\.prepared_quantity=0 and line\.shipped_quantity=0/);
+assert.match(returnAndSourceChange, /line\.prepared_quantity=0 and line\.shipped_quantity=0/);
 assert.match(shippedSourceApi, /requirePermission\("stock\.update"\)[\s\S]*stock\.procurement\.edit[\s\S]*correct_shipped_receipt_source/);
 assert.match(stock, /改正回货来源[\s\S]*source-correction/);
 assert.match(returnAndSourceChange, /create table public\.supplier_receipt_source_change_requests[\s\S]*enable row level security[\s\S]*create function public\.request_supplier_receipt_source_change[\s\S]*create function public\.review_supplier_receipt_source_change/);
