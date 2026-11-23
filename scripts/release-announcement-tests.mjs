@@ -41,6 +41,17 @@ assert.match(allAudienceSummary.content, /仓库入库进度展示/);
 const englishItems = extractVerifiedChangeItems("Harden dashboard, permissions, and release summaries", "Add resilient workbench loading, honor configurable performance permissions, and generate release announcements from verified production deployments.");
 assert.match(extractVerifiedChangeItems("Improve verified release notices and operational templates")[0], /维护中/);
 assert.deepEqual(englishItems, ["提升工作台数据加载失败时的自动恢复能力", "业绩分析按已配置的角色与用户权限控制访问", "公告草稿仅汇总已匹配 GitHub 提交的 Vercel 正式部署记录"]);
+assert.equal(inferReleaseCategory("ui: streamline supplier return lookup and reconciliation selection"), "OPTIMIZATION");
+const recentChanges = [
+  { ...releases[0], sha: "recent1", message: "ui: streamline supplier return lookup and reconciliation selection", files: ["components/supplier-returns-view.tsx", "components/supplier-reconciliation-view.tsx"], category: "OPTIMIZATION" },
+  { ...releases[0], sha: "recent2", message: "完善供应商退货单据查找", files: ["components/supplier-returns-view.tsx"], category: "OPTIMIZATION" },
+  { ...releases[0], sha: "recent3", message: "ui: simplify stock receipt row actions", files: ["components/stock-order-detail-view.tsx"], category: "OPTIMIZATION" },
+];
+const recentSummary = buildReleaseAnnouncement(recentChanges, "2026-11-23", "2026-11-23", ["WAREHOUSE"], "OPTIMIZATION");
+assert.equal((recentSummary.content.match(/优化供应商退货送货单查找/g) || []).length, 1, "equivalent release changes should be merged");
+assert.match(recentSummary.content, /优化供应商对账明细批量选择/, "separate changes in one module must remain separate");
+assert.match(recentSummary.content, /精简备货单回货记录的操作入口/);
+assert.doesNotMatch(recentSummary.title, /条提交|2026-11-23/, "title should remain concise; commit evidence is shown separately");
 const englishSummary = buildReleaseAnnouncement([{ ...releases[0], message: "Fix PI image upload shifting the sidebar", details: "Co-authored-by: example", files: ["components/pi-order-form.tsx"], changeItems: extractVerifiedChangeItems("Fix PI image upload shifting the sidebar") }], "2026-11-09", "2026-11-09", null, "ALL");
 assert.match(englishSummary.content, /修复创建 PI 时上传理货图片/);
 assert.doesNotMatch(englishSummary.content, /Fix PI image|Co-authored/);

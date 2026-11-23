@@ -60,6 +60,12 @@ export function extractVerifiedChangeItems(message: string, details = ""): strin
     [/公告.*(?:及|与)侧栏|公告变更归类与侧栏菜单换行/i, "修复公告变更归类和角色筛选"],
     [/公告.*(?:及|与)侧栏|公告变更归类与侧栏菜单换行/i, "修复左侧菜单换行"],
     [/split mixed announcement and sidebar release notes/i, "修复公告草稿对混合提交的角色筛选"],
+    [/streamline supplier return lookup and reconciliation selection/i, "优化供应商退货送货单查找"],
+    [/streamline supplier return lookup and reconciliation selection/i, "优化供应商对账明细批量选择"],
+    [/simplify stock receipt row actions/i, "精简备货单回货记录的操作入口"],
+    [/close supplier return and paid receipt correction workflows/i, "新增供应商退货登记及已付款回货来源更正流程"],
+    [/return unauthorized status for PI amendment images/i, "修复 PI 变更图片的越权访问状态"],
+    [/require direct evidence for AI lead acceptance and scoring/i, "修复 AI 获客评分缺少直接证据时的判定"],
   ];
   const items = known.filter(([pattern]) => pattern.test(source)).map(([, summary]) => summary);
   const chinese = source.split(/[\n；;]+/)
@@ -168,6 +174,15 @@ function categoryForChangeItem(item: string, fallback: ReleaseCommitCategory): R
   return fallback;
 }
 
+function conciseReleaseItem(item: string): string {
+  // Merge only the same task stated in different releases. Do not collapse
+  // separate features merely because they share a module or supplier.
+  if (/^(?:优化|完善|改进)供应商退货(?:送货单|单据)(?:查找|查询|筛选)$/.test(item)) return "优化供应商退货送货单查找";
+  if (/^(?:优化|完善|改进)供应商对账明细(?:批量选择|多选)$/.test(item)) return "优化供应商对账明细批量选择";
+  if (/^(?:精简|优化|完善)备货单回货记录(?:的)?操作入口$/.test(item)) return "精简备货单回货记录的操作入口";
+  return item;
+}
+
 export function selectReleaseChanges(commits: ReleaseCommit[], selectedRoles: UserRole[] | null, selectedCategory: ReleaseCategory): ReleaseCommit[] {
   return commits.flatMap(commit => {
     if (!commit.files.some(file => /^(app|components|lib|supabase)\//.test(file))) return [];
@@ -185,7 +200,7 @@ export function inferReleaseCategory(message: string): ReleaseCommitCategory {
   if (/(security|vulnerab|权限|安全|认证|鉴权)/i.test(value)) return "SECURITY";
   if (/^(fix|hotfix|bugfix)(\(|:|\s)|\bfix(es|ed)?\b|修复|纠正|更正/i.test(value)) return "BUG_FIX";
   if (/^(feat|feature)(\(|:|\s)|\badd(ed|s)?\b|新增|新建|增加/i.test(value)) return "FEATURE";
-  if (/^(perf|refactor|style|improve)(\(|:|\s)|优化|改进|重构|调整/i.test(value)) return "OPTIMIZATION";
+  if (/^(perf|refactor|style|improve|ui)(\(|:|\s)|优化|改进|重构|调整/i.test(value)) return "OPTIMIZATION";
   if (/deploy|release|maintenance|维护|升级|migration|迁移|build|ci\b/i.test(value)) return "MAINTENANCE";
   return "GENERAL";
 }
@@ -210,12 +225,12 @@ export function buildReleaseAnnouncement(commits: ReleaseCommit[], from: string,
     if (!items.length) throw new Error(`提交 ${commit.sha} 缺少可核实的中文变更说明，无法准确生成公告；请在发布记录中补充说明后重试。`);
     for (const item of items) {
       const label = moduleForChangeItem(item, labels);
-      grouped.set(label, [...new Set([...(grouped.get(label) || []), item])]);
+      grouped.set(label, [...new Set([...(grouped.get(label) || []), conciseReleaseItem(item)])]);
     }
   }
   const moduleNames = [...grouped.keys()];
   const subject = moduleNames.slice(0, 3).join("、") + (moduleNames.length > 3 ? `等${moduleNames.length}个功能模块` : "");
-  const title = `${category.icon} ${from}至${to}正式发布｜${subject}（${targeted.length}条提交）`.slice(0, 120);
+  const title = `${category.icon} ${category.title}｜${subject}`.slice(0, 120);
   // The date and audience are already explicit in the composer and title. Keep
   // the published body focused on changes users can act on.
   const moduleIcons: Record<string, string> = {

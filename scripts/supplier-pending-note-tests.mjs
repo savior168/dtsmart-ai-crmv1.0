@@ -26,6 +26,16 @@ const unverifiedPaperCorrection = read("supabase/migrations/20261121210000_unblo
 const shippedSourceApi = read("app/api/stock-orders/[id]/receipts/source-correction/route.ts");
 const supplierLedger = read("components/supplier-account-ledger.tsx");
 const returnAndSourceChange = read("supabase/migrations/20261123033321_supplier_returns_ledger.sql");
+const handoffNotifications = read("supabase/migrations/20261123061400_supplier_warehouse_finance_handoff_notifications.sql");
+const notificationPolicy = read("lib/notification-policy.ts");
+const notificationAdmin = read("components/notification-admin-panel.tsx");
+assert.match(handoffNotifications, /after insert or update of status on public\.supplier_returns/);
+assert.match(handoffNotifications, /after insert or update of status on public\.supplier_receipt_source_change_requests/);
+assert.match(handoffNotifications, /SUPPLIER_FINANCE_REVIEW[\s\S]*SUPPLIER_WAREHOUSE_RESULT/);
+assert.match(handoffNotifications, /entity_type='supplier_return'[\s\S]*action_status='PENDING'/);
+assert.match(handoffNotifications, /entity_type='supplier_source_change'[\s\S]*action_status='PENDING'/);
+assert.match(notificationPolicy, /SUPPLIER_FINANCE_REVIEW[\s\S]*SUPPLIER_WAREHOUSE_RESULT/);
+assert.match(notificationAdmin, /仓库与财务协作[\s\S]*SUPPLIER_FINANCE_REVIEW[\s\S]*SUPPLIER_WAREHOUSE_RESULT/);
 const sourceChangeReview = read("components/supplier-source-change-review.tsx");
 const sourceChangeReviewApi = read("app/api/supplier-reconciliation/source-changes/route.ts");
 const supplierReturnsApi = read("app/api/supplier-returns/route.ts");

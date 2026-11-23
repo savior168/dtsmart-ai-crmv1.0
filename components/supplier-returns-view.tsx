@@ -149,23 +149,23 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
     <div><h1 className="text-xl font-semibold text-slate-950">供应商退货</h1>
       <p className="mt-1 text-slate-500">仓库按原送货单登记实际退回的产品；财务核实供应商扣款后，才更新应付款。原回货和付款记录不删除。</p></div>
     <section className="rounded-xl border bg-white p-4 shadow-sm">
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid items-end gap-3 lg:grid-cols-[minmax(180px,1fr)_auto_minmax(240px,1.4fr)]">
         <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setReturnPage(1); setData((current) => ({ ...current, notes: [], sources: [], returns: [], selected_note: null })); }}
           forceSearch aria-label="选择退货供应商" className="mt-1 h-10 w-full rounded-lg border px-3">
           <option value="">请选择供应商</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code}{supplier.is_active ? "" : " · 已停用"}</option>)}
         </AppSelect></label>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <CompactDateRange label="送货日期" fromLabel="送货开始日期" toLabel="送货结束日期" from={noteFrom} to={noteTo}
+            onFromChange={(value) => { setNoteFrom(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
+            onToChange={(value) => { setNoteTo(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} />
+          {(noteFrom || noteTo || noteSearchDraft) ? <button type="button" onClick={() => { setNoteFrom(""); setNoteTo(""); setNoteSearchDraft(""); setNoteSearch(""); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} className="h-9 text-blue-700 hover:underline">清除筛选</button> : null}
+        </div>
         <label>送货单<AppSelect value={noteId} onChange={(event) => { setNoteId(event.target.value); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); }}
           onSearchChange={(value) => { setNoteSearchDraft(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
           forceSearch searchValue={noteSearchDraft} searchMaxLength={80} aria-label="按送货单号或完整PI编号查找送货单" className="mt-1 h-10 w-full rounded-lg border px-3" disabled={!supplierId || (noteFrom && noteTo ? noteFrom > noteTo : false)}>
           <option value="">请选择送货单</option>{[...data.notes, ...(data.selected_note?.id === noteId && !data.notes.some((note) => note.id === noteId) ? [data.selected_note] : [])].map((note) => <option key={note.id} value={note.id} data-search-text={`${note.note_number} ${note.document_date} ${noteSearch}`}>
             {note.note_number} · {note.document_date}</option>)}
         </AppSelect></label>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-600">
-        <CompactDateRange label="送货日期" fromLabel="送货开始日期" toLabel="送货结束日期" from={noteFrom} to={noteTo}
-          onFromChange={(value) => { setNoteFrom(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
-          onToChange={(value) => { setNoteTo(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} />
-        {(noteFrom || noteTo || noteSearchDraft) ? <button type="button" onClick={() => { setNoteFrom(""); setNoteTo(""); setNoteSearchDraft(""); setNoteSearch(""); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} className="h-9 text-blue-700 hover:underline">清除筛选</button> : null}
       </div>
       <p className="mt-2 text-xs text-slate-500">在送货单下拉框内搜索单号或完整 PI 编号；日期范围仅筛选可选单据，不影响下方退货记录。</p>
       {data.has_more_notes ? <p className="mt-2 text-amber-800">匹配结果较多，仅展示前 100 张；请继续输入完整单号或缩小日期范围。</p> : null}

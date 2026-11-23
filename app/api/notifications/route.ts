@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authErrorStatus, hasPermission, requireUser } from "@/lib/auth/current-user";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isUrgentOperationalNotice, URGENT_STOCK_NOTICE_TITLES } from "@/lib/notification-policy";
+import { isUrgentOperationalNotice, requiresBusinessAction, URGENT_STOCK_NOTICE_TITLES } from "@/lib/notification-policy";
 
 const fields = "id,type,category,title,content,metadata,href,entity_type,entity_id,read_at,dismissed_at,acknowledged_at,archived_at,action_status,deliver_at,created_at";
 // Do not replay old informational stock events as new blocking modals at rollout.
@@ -199,8 +199,8 @@ export async function PATCH(request: NextRequest) {
         .select("id,type,title,action_status,metadata").eq("id", body.id).eq("recipient_id", user.id).maybeSingle();
       if (noticeError) throw noticeError;
       if (!notice) return NextResponse.json({ error: "通知不存在" }, { status: 404 });
-      if (notice.type === "PI_CHANGE_REQUESTED" && notice.action_status === "PENDING" && action !== "DISMISS") {
-        return NextResponse.json({ error: "请在备货单中确认或驳回 PI 变更；不能在通知中心代替业务处理" }, { status: 409 });
+      if (requiresBusinessAction(notice) && action !== "DISMISS") {
+        return NextResponse.json({ error: "请前往对应业务页面完成审核；不能在通知中心代替业务处理" }, { status: 409 });
       }
       if (action === "DISMISS" && !hasPermission(account, "notifications.view") && !isUrgentOperationalNotice(notice)
         && !(notice.type === "SYSTEM_ANNOUNCEMENT" && notice.metadata?.delivery_level === "IMPORTANT")) throw new Error("FORBIDDEN");

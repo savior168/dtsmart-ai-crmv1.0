@@ -7,7 +7,7 @@ export type BuiltinUserRole = (typeof USER_ROLES)[number];
 export type UserRole = BuiltinUserRole | (string & {});
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
-export type PermissionGroup = "工作台" | "客户中心" | "AI获客与筛选" | "商品中心" | "销售管理" | "采购管理" | "PI财务设置" | "报表中心" | "站内通知" | "系统管理";
+export type PermissionGroup = "工作台" | "客户中心" | "AI获客与筛选" | "商品中心" | "销售管理" | "采购管理" | "PI财务设置" | "报表中心" | "通知中心" | "系统管理";
 
 export type PermissionDefinition = {
   code: string;
@@ -143,14 +143,14 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "costs.view", label: "费用中心", group: "系统管理", description: "查看全部第三方API费用及明细；默认仅管理员开启", kind: "PAGE" },
   { code: "costs.export", label: "导出费用明细", group: "系统管理", description: "导出统一API费用台账", kind: "ACTION" },
 
-  { code: "notifications.view", label: "查看站内通知", group: "站内通知", description: "查看并处理发送给本人的业务通知", kind: "PAGE" },
+  { code: "notifications.view", label: "查看通知中心", group: "通知中心", description: "查看并处理发送给本人的业务通知", kind: "PAGE" },
 
   { code: "system.users.view", label: "查看用户管理", group: "系统管理", description: "查看账号与审核状态", kind: "PAGE", core: true },
   { code: "system.users.manage", label: "管理用户账号", group: "系统管理", description: "审核、启停、改角色、重置密码", kind: "ACTION", core: true },
   { code: "system.roles.view", label: "查看权限配置", group: "系统管理", description: "查看角色与用户权限", kind: "PAGE", core: true },
   { code: "system.roles.manage", label: "配置角色与用户权限", group: "系统管理", description: "调整角色默认权限和用户覆盖权限", kind: "ACTION", core: true },
   { code: "system.audit.view", label: "查看操作日志", group: "系统管理", description: "查看本人产生的系统关键操作记录；系统管理员可切换操作人", kind: "PAGE" },
-  { code: "system.notifications.view", label: "管理公告与通知策略", group: "站内通知", description: "仅管理员配置通知方式并向全部用户或指定角色发布公告", kind: "ACTION", core: true },
+  { code: "system.notifications.view", label: "管理公告与通知策略", group: "通知中心", description: "仅管理员配置通知方式并向全部用户或指定角色发布公告", kind: "ACTION", core: true },
   { code: "system.security.view", label: "查看安全设置", group: "系统管理", description: "只读查看登录与密码安全策略", kind: "PAGE" },
   { code: "system.security.manage", label: "修改安全设置", group: "系统管理", description: "修改登录锁定与临时密码策略", kind: "ACTION", core: true },
 ];

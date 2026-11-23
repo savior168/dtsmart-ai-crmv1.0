@@ -9,6 +9,8 @@ const handoffPhrases: Record<string, string> = {
   PI_CHANGE_REQUESTED: "您有 PI 订单变更待确认",
   PI_CHANGE_APPLIED: "您的 PI 订单变更已确认",
   PI_CHANGE_REJECTED: "您的 PI 订单变更已退回，请处理",
+  SUPPLIER_FINANCE_REVIEW: "您有供应商事项待财务核对",
+  SUPPLIER_WAREHOUSE_RESULT: "供应商事项已有处理结果，请查看",
   REGISTRATION_REVIEW: "您有新的账户审核待处理",
   PROTECTION_RENEWAL_REVIEW: "您有客户续期申请待审核",
   CUSTOMER_ADMIN_ASSIGNED: "您有新分配的客户待处理",

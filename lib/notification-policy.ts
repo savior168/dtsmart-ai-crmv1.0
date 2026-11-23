@@ -5,6 +5,8 @@ export const NOTIFICATION_TYPES = [
   { type: "STOCK_STATUS_CHANGED", label: "整单备货状态与异常", popup: true, voice: true },
   { type: "STOCK_PROGRESS_ROUTINE", label: "逐项回货与理货数量更新", popup: false, voice: false },
   { type: "STOCK_DOCUMENT_MISSING", label: "已交货代 PI 缺送货单凭证", popup: false, voice: false },
+  { type: "SUPPLIER_FINANCE_REVIEW", label: "供应商事项待财务核对", popup: true, voice: false },
+  { type: "SUPPLIER_WAREHOUSE_RESULT", label: "财务核对结果反馈仓库", popup: false, voice: false },
   { type: "PI_CHANGE_REQUESTED", label: "PI 变更待确认", popup: true, voice: true },
   { type: "PI_CHANGE_APPLIED", label: "PI 变更已确认", popup: true, voice: true },
   { type: "PI_CHANGE_REJECTED", label: "PI 变更被退回", popup: true, voice: true },
@@ -20,6 +22,11 @@ export type NotificationPolicy = { type: string; popup_enabled: boolean; voice_e
 
 export function isUrgentWarehousePiChange(notice: { type: string }, role: string | undefined) {
   return role === "WAREHOUSE" && notice.type === "PI_CHANGE_REQUESTED";
+}
+
+export function requiresBusinessAction(notice: { type: string; action_status?: string | null }) {
+  return notice.action_status === "PENDING" &&
+    ["PI_CHANGE_REQUESTED", "SUPPLIER_FINANCE_REVIEW"].includes(notice.type);
 }
 
 export const URGENT_STOCK_NOTICE_TITLES = [

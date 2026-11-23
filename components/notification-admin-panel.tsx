@@ -13,7 +13,8 @@ type Announcement = { id: string; title: string; content: string; published_at: 
 type ReleaseEvidence = { sha: string; message: string; details?: string; category: string; files: string[]; deployedAt: string; url: string; deploymentUrl: string; affectedRoles: UserRole[] | ["ALL"] };
 const ROLE_LABELS: Record<UserRole, string> = { ADMIN: "系统管理员", SUPERVISOR: "主管", SALES: "销售员", ORDER_CLERK: "跟单员", WAREHOUSE: "仓库员", FINANCE: "财务员" };
 const policyGroups = [
-  { label: "备货与仓库", types: ["STOCK_ORDER_CREATED", "STOCK_STATUS_CHANGED", "STOCK_PROGRESS_ROUTINE"] },
+  { label: "备货与仓库", types: ["STOCK_ORDER_CREATED", "STOCK_STATUS_CHANGED", "STOCK_PROGRESS_ROUTINE", "STOCK_DOCUMENT_MISSING"] },
+  { label: "仓库与财务协作", types: ["SUPPLIER_FINANCE_REVIEW", "SUPPLIER_WAREHOUSE_RESULT"] },
   { label: "PI 变更", types: ["PI_CHANGE_REQUESTED", "PI_CHANGE_APPLIED", "PI_CHANGE_REJECTED"] },
   { label: "客户与账号待办", types: ["REGISTRATION_REVIEW", "PROTECTION_RENEWAL_REVIEW", "CUSTOMER_ADMIN_ASSIGNED", "CUSTOMER_HANDOVER", "FOLLOWUP_DUE"] },
   { label: "系统公告", types: ["SYSTEM_ANNOUNCEMENT"] },
@@ -162,12 +163,6 @@ export function NotificationAdminPanel() {
     setGenerating(true);
     setError("");
     setSuccess("");
-    setTitle("");
-    setContent("");
-    setGeneratedSource("");
-    setReleaseEvidence([]);
-    setConfirming(false);
-    requestId.current = null;
     try {
       const query = new URLSearchParams({ from: releaseFrom, to: releaseTo, category: announcementType });
       if (audience === "ROLES") selectedRoles.forEach(role => query.append("role", role));
@@ -213,7 +208,7 @@ export function NotificationAdminPanel() {
     <header><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><BellRing className="text-blue-600"/>通知与公告</h1><p className="mt-1 text-sm text-slate-500">仅系统管理员可修改弹窗、语音策略和发布公告；关闭弹窗不会把消息标为已读。</p></header>
     {error ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
     {success ? <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{success}</p> : null}
-    <section className="rounded-xl border bg-white p-4 sm:p-5"><h2 className="font-semibold">通知方式</h2><p className="mt-1 text-sm text-slate-500">弹窗与语音按业务类型分组设置；站内通知始终送达。语音还须接收人自己开启，并由浏览器支持。</p>
+    <section className="rounded-xl border bg-white p-4 sm:p-5"><h2 className="font-semibold">通知方式</h2><p className="mt-1 text-sm text-slate-500">弹窗与语音按业务类型分组设置；通知中心的业务待办仍会送达。语音还须接收人自己开启，并由浏览器支持。</p>
       {loading ? <div className="grid min-h-28 place-items-center"><LoaderCircle className="animate-spin"/></div> : <div className="mt-4 space-y-2">{visibleGroups.map((group, index) => {
         const rows = policies.filter(row => group.types.includes(row.type));
         if (!rows.length) return null;
