@@ -14,7 +14,7 @@ const stockExport = read("app/api/stock-orders/[id]/export/route.ts");
 const stockExportImages = read("lib/orders/stock-export-requirement-images.ts");
 const piExport = read("app/api/orders/[id]/export/route.ts");
 const amendmentUpload = read("app/api/orders/[id]/amendments/[requestId]/images/route.ts");
-const amendmentMigration = read("supabase/migrations/20261121230000_pi_amendment_requirement_images.sql");
+const amendmentMigration = read("supabase/migrations/20261123015628_pi_amendment_requirement_images.sql");
 const amendmentPanel = read("components/pi-amendment-panels.tsx");
 
 assert.match(upload, /order\.status !== "DRAFT"/);
@@ -50,6 +50,7 @@ assert.match(stockExportImages, /new URL\(`\/api\/attachments\/\$\{attachment\.i
 assert.match(piExport, /requirementAttachments = resolvePiRequirementAttachments[\s\S]*url: new URL\(`\/api\/attachments\/\$\{item\.id\}\?preview=1`/);
 assert.match(piExport, /buildDirectPiWorkbook\([\s\S]*requirementAttachments/);
 assert.match(amendmentUpload, /amendment\.requested_by !== account\.id \|\| amendment\.status !== "PENDING"/);
+assert.match(amendmentUpload, /message === "UNAUTHORIZED" \? 401/);
 assert.match(amendmentUpload, /isPiRequirementImage\(content, file\.type\)/);
 assert.match(amendmentUpload, /if \(inserted\.error\) \{[\s\S]*remove\(\[storagePath\]\)/);
 assert.match(amendmentMigration, /requirement_images_ready := image_total = 0/);

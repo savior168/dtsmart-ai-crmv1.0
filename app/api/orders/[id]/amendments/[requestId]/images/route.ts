@@ -6,6 +6,7 @@ import { isPiRequirementImage, PI_REQUIREMENT_IMAGE_COUNT_LIMIT_PER_LINE, PI_REQ
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const errorStatus = (message: string) => message === "UNAUTHORIZED" ? 401 : message === "FORBIDDEN" ? 403 : 400;
 
 async function contextFor(orderId: string, requestId: string) {
   const { account } = await requireUser();
@@ -30,7 +31,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
     return NextResponse.json({ images: files.data || [], ready: amendment.requirement_images_ready });
   } catch (error) {
     const message = error instanceof Error ? error.message : "读取变更图片失败";
-    return NextResponse.json({ error: message }, { status: message === "FORBIDDEN" ? 403 : 400 });
+    return NextResponse.json({ error: message }, { status: errorStatus(message) });
   }
 }
 
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(inserted.data, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "理货图片上传失败";
-    return NextResponse.json({ error: message }, { status: message === "FORBIDDEN" ? 403 : 400 });
+    return NextResponse.json({ error: message }, { status: errorStatus(message) });
   }
 }
 
@@ -94,6 +95,6 @@ export async function PATCH(_: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ ready: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "理货图片确认失败";
-    return NextResponse.json({ error: message }, { status: message === "FORBIDDEN" ? 403 : 400 });
+    return NextResponse.json({ error: message }, { status: errorStatus(message) });
   }
 }
