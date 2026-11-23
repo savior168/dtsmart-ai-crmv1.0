@@ -122,5 +122,10 @@ assert.match(explainFilteredReleaseMatch(releases, null, "SECURITY"), /安全通
 assert.match(explainFilteredReleaseMatch(releases, ["FINANCE"], "BUG_FIX"), /不适用于所选接收角色/);
 const noticePanel = readFileSync(new URL("../components/notification-admin-panel.tsx", import.meta.url), "utf8");
 assert.match(noticePanel, /response\.status === 422 && body\.matched_count === 0[\s\S]*setReleaseNotice/, "no matching release is an actionable empty state, not a system error");
+assert.match(noticePanel, /<CompactDateRange label="变更日期"/, "release date inputs should use the shared compact control");
+const releaseRoute = readFileSync(new URL("../app/api/admin/notifications/release-summary/route.ts", import.meta.url), "utf8");
+assert.match(releaseRoute, /sha: latestDeployment\.sha, since, until/, "include commits reachable from the deployed tip, not just deployment SHAs");
+assert.match(releaseRoute, /deploymentBySha\.set\(item\.sha, latestDeployment\)/);
+assert.match(extractVerifiedChangeItems("feat: close supplier return and paid receipt correction workflows").join("、"), /新增供应商退货登记/);
 
 console.log("GitHub/Vercel 发布公告分类、角色筛选与来源内容回归测试通过");

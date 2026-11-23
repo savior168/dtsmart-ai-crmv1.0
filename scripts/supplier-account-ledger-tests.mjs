@@ -5,6 +5,7 @@ const sql = readFileSync("supabase/migrations/20261121100000_supplier_account_le
 const api = readFileSync("app/api/supplier-reconciliation/account/route.ts", "utf8");
 const report = readFileSync("app/api/supplier-reconciliation/route.ts", "utf8");
 const ui = readFileSync("components/supplier-account-ledger.tsx", "utf8");
+const reconciliationView = readFileSync("components/supplier-reconciliation-view.tsx", "utf8");
 
 for (const table of ["supplier_account_openings", "supplier_account_adjustments", "supplier_account_payments", "supplier_account_payment_allocations"]) {
   assert.match(sql, new RegExp(`create table public\\.${table} \\(`));
@@ -34,7 +35,7 @@ assert.match(api, /payment_page[\s\S]*payments\.count/);
 assert.match(api, /for \(let offset = 0; paymentIds\.length; offset \+= 1000\)/);
 assert.match(api, /action === "REVERSE_PAYMENT"[\s\S]*reverse_supplier_account_payment/);
 assert.match(report, /accountPaymentsByNote\.get\(note\.id\)/);
-assert.match(ui, /未分配付款降低供应商总欠款，但不代表具体送货单已结清/);
+assert.match(reconciliationView, /未分配到单据的总账付款不会伪装成某张单据已结清/);
 assert.match(ui, /供应商总账付款分配|分配到送货单/);
 
 console.log("supplier account ledger contract tests passed");

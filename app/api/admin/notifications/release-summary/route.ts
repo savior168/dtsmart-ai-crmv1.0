@@ -5,6 +5,7 @@ import { buildReleaseAnnouncement, explainEmptyReleaseMatch, explainFilteredRele
 import { listVerifiedVercelProductionDeployments, type VerifiedProductionDeployment } from "@/lib/notifications/vercel-deployments";
 
 type GitHubCommitDetail = { sha?: string; html_url?: string; commit?: { message?: string }; files?: Array<{ filename?: string }> };
+type GitHubCommitListItem = { sha?: string };
 
 const jsonHeaders = { "Cache-Control": "no-store", "Content-Type": "application/json" };
 
@@ -43,6 +44,25 @@ export async function GET(request: NextRequest) {
     for (const deployment of productionDeployments) {
       if (!deploymentBySha.has(deployment.sha)) deploymentBySha.set(deployment.sha, deployment);
     }
+    // A single push may contain several commits while Vercel only deploys the
+    // tip. Include its reachable commits from the selected day, not only the
+    // SHA printed on each deployment record.
+    const latestDeployment = [...deploymentBySha.values()].sort((a, b) => Date.parse(b.deployedAt) - Date.parse(a.deployedAt))[0];
+    if (latestDeployment) {
+      const since = new Date(`${from}T00:00:00+08:00`).toISOString();
+      const until = new Date(new Date(`${to}T00:00:00+08:00`).getTime() + 86_400_000 - 1).toISOString();
+      for (let page = 1; page <= 10; page += 1) {
+        const url = new URL(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits`);
+        for (const [key, value] of Object.entries({ sha: latestDeployment.sha, since, until, per_page: "100", page: String(page) })) url.searchParams.set(key, value);
+        const response = await fetch(url, { headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, cache: "no-store" });
+        if (!response.ok) throw new Error(`GitHub 已部署提交历史读取失败（HTTP ${response.status}）`);
+        const history = await response.json() as GitHubCommitListItem[];
+        if (!Array.isArray(history)) throw new Error("GitHub 已部署提交历史格式无效");
+        for (const item of history) if (item.sha && /^[0-9a-f]{40}$/i.test(item.sha) && !deploymentBySha.has(item.sha)) deploymentBySha.set(item.sha, latestDeployment);
+        if (history.length < 100) break;
+        if (page === 10) throw new Error("所选日期的已部署提交超过 1000 条，无法保证公告完整，请缩小日期范围");
+      }
+    }
     const deploymentEntries = [...deploymentBySha.entries()];
     const details: Array<Omit<ReleaseCommit, "affectedRoles">> = [];
     // Keep GitHub requests bounded without treating the number of deployments
@@ -80,7 +100,7 @@ export async function GET(request: NextRequest) {
     const matched = selectReleaseChanges(releases, roles, rawCategory as ReleaseCategory);
     if (!matched.length) return NextResponse.json({ error: releases.length ? explainFilteredReleaseMatch(releases, roles, rawCategory as ReleaseCategory) : explainEmptyReleaseMatch(productionDeployments.length, releases.length), deployments_checked: productionDeployments.length, commit_count: releases.length, matched_count: 0 }, { status: 422, headers: jsonHeaders });
     if (generated.content.includes("摘要已按长度限制收敛")) return NextResponse.json({ error: "符合条件的正式发布变更过多，摘要无法完整放入公告。为避免漏报，请缩小日期范围后重新生成。", deployments_checked: productionDeployments.length, commit_count: releases.length, matched_count: matched.length }, { status: 422, headers: jsonHeaders });
-    return NextResponse.json({ ...generated, commit_count: releases.length, matched_count: matched.length, deployments_checked: productionDeployments.length, commits: matched.map(({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles }) => ({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles })), source: "已按仓库与提交编号核对 GitHub 提交及 Vercel 正式部署" }, { headers: jsonHeaders });
+    return NextResponse.json({ ...generated, commit_count: releases.length, matched_count: matched.length, deployments_checked: productionDeployments.length, commits: matched.map(({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles }) => ({ sha, message, details, category, files, deployedAt, url, deploymentUrl, affectedRoles })), source: "已核对 GitHub 已部署提交及其可达历史与 Vercel 正式部署" }, { headers: jsonHeaders });
   } catch (error) {
     const message = error instanceof Error ? error.message : "发布记录读取失败";
     const authStatus = authErrorStatus(message);
