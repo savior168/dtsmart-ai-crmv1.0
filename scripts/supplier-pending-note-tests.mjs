@@ -38,7 +38,7 @@ assert.match(unverifiedPaperCorrection, /supplier_payments where delivery_note_i
 assert.match(unverifiedPaperCorrection, /原送货单已有付款、包装费用或人工纸单核对记录/);
 assert.match(returnAndSourceChange, /line\.prepared_quantity=0 and line\.shipped_quantity=0/);
 assert.match(shippedSourceApi, /requirePermission\("stock\.update"\)[\s\S]*stock\.procurement\.edit[\s\S]*correct_shipped_receipt_source/);
-assert.match(stock, /改正回货来源[\s\S]*source-correction/);
+assert.match(stock, /更正来源[\s\S]*source-correction/);
 assert.match(returnAndSourceChange, /create table public\.supplier_receipt_source_change_requests[\s\S]*enable row level security[\s\S]*create function public\.request_supplier_receipt_source_change[\s\S]*create function public\.review_supplier_receipt_source_change/);
 assert.match(returnAndSourceChange, /source_change_credit_cny[\s\S]*supplier_receipt_source_change_requests[\s\S]*paid_cny > due_cny\+return_credit_cny\+source_change_credit_cny/);
 assert.match(sourceChangeReviewApi, /requirePermission\("supplier\.reconciliation\.manage"\)[\s\S]*supplier\.documents\.view[\s\S]*review_supplier_receipt_source_change/);
