@@ -12,6 +12,9 @@ assert.deepEqual(teamContribution(rows), [
   { salesShare: 27, profitShare: 44 },
   { salesShare: 73, profitShare: 56 },
 ]);
+const thirds = teamContribution(Array.from({ length: 3 }, () => ({ cny: 1, missing_cny: 0, product_profit_cny: 1, missing_profit_orders: 0 })));
+assert.deepEqual(thirds.map((row) => row.salesShare), [33.4, 33.3, 33.3], "display rounding must preserve a 100% team total");
+assert.equal(Math.round(thirds.reduce((sum, row) => sum + row.profitShare, 0) * 10), 1000, "profit contributions must sum to exactly 100%");
 assert.equal(teamContribution([{ cny: 0, missing_cny: 0, product_profit_cny: -100, missing_profit_orders: 0 }])[0].profitShare, null);
 assert.equal(teamContribution([{ cny: 100, missing_cny: 0, product_profit_cny: 0, missing_profit_orders: 1 }])[0].profitShare, null);
 assert.equal(teamContribution([{ cny: 100, missing_cny: 1, product_profit_cny: 20, missing_profit_orders: 0 }])[0].salesShare, null);

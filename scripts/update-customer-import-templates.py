@@ -14,12 +14,12 @@ pool_path = template_dir / "Customer_Public_Pool_Import_Template.xlsx"
 
 private_help = [
     ("必填项", "仅“客户名称”和“国家/地区”必填；公司名称及其余资料可留空。电话、邮箱、微信、WhatsApp 同一格填写多个时用英文分号 ; 分隔，分别保存到客户资料。"),
-    ("客户阶段", "仅用于“我的客户”；客户阶段不是必填项，留空按系统默认阶段处理。意向客户和已成交客户须有电话、邮箱、微信或 WhatsApp 其中一项，只填一项即可。"),
+    ("客户阶段", "仅用于“我的客户”；可留空或填写“潜在客户”。批量导入不能设置“意向客户”或“已成交客户”；请导入后在客户详情提交阶段变更原因并上传真实凭证。来源文件中的原阶段仅作参考，不会直接改变系统阶段。意向及成交客户须至少填写电话、邮箱、微信或 WhatsApp 其中一项。"),
     ("客户等级", "仅用于“我的客户”；S ≥ $50,000；KA $30,000–$50,000；MA $10,000–$30,000；A $8,000–$10,000；B $5,000–$8,000；C $2,000–$5,000；D < $2,000。留空不影响导入；AI等级由系统流程维护。"),
     ("地址信息", "客户收货信息和货代收货信息均为选填，收货人、电话、地址可分别填写，未填写的字段留空；已填写的字段会分别保存到客户资料。电话填写时须为有效号码。其他地址单独填写。"),
     ("重复客户", "系统按电话、WhatsApp、同一联系人/公司的邮箱和主体网址等识别重复项；共享邮箱本身不会使不同联系人被合并。请核对预览结果。"),
     ("AI资料", "AI评分、AI等级和分析结论由系统流程维护；导入文件中的来源字段不会覆盖系统生成结果。"),
-    ("导入前检查", "仅填写“客户导入模板”工作表；标题行已锁定以防误改，导入列名为系统标准字段，请勿更改、删除、合并或调换。上传前检查必填项、列对应关系及重复/异常提示。"),
+    ("导入前检查", "仅填写“客户导入模板”工作表；数据单元格可直接编辑。请勿更改、删除、合并或调换标准列名。上传前检查必填项、列对应关系及重复/异常提示。"),
 ]
 pool_help = [
     ("必填项", "仅“客户名称”和“国家/地区”必填；公司名称及其余资料可留空。电话、邮箱、微信、WhatsApp 同一格填写多个时用英文分号 ; 分隔，分别保存到客户资料。"),
@@ -28,7 +28,7 @@ pool_help = [
     ("地址信息", "客户收货信息和货代收货信息均为选填，收货人、电话、地址可分别填写，未填写的字段留空；已填写的字段会分别保存到客户资料。电话填写时须为有效号码。其他地址单独填写。"),
     ("重复客户", "系统按电话、WhatsApp、同一联系人/公司的邮箱和主体网址等识别重复项；共享邮箱本身不会使不同联系人被合并。请核对预览结果。"),
     ("AI资料", "AI评分、AI等级和分析结论由系统流程维护；导入文件中的来源字段不会覆盖系统生成结果。"),
-    ("导入前检查", "仅填写“客户导入模板”工作表；标题行已锁定以防误改，导入列名为系统标准字段，请勿更改、删除、合并或调换。上传前检查必填项、列对应关系及重复/异常提示。"),
+    ("导入前检查", "仅填写“客户导入模板”工作表；数据单元格可直接编辑。请勿更改、删除、合并或调换标准列名。上传前检查必填项、列对应关系及重复/异常提示。"),
 ]
 
 def load_source_template(path):
@@ -86,9 +86,9 @@ wb.save(private_path)
 def protect_template(path, data_sheet_name="客户导入模板", header_row=1, first_data_row=2, last_data_row=1001):
     book = load_workbook(path)
     sheet = book[data_sheet_name]
-    sheet.protection.sheet = True
-    sheet.protection.selectLockedCells = False
-    sheet.protection.selectUnlockedCells = True
+    # Keep the data-entry worksheets unprotected. Some spreadsheet apps open
+    # downloaded protected workbooks read-only even when data cells are unlocked.
+    sheet.protection.sheet = False
     for cell in sheet[header_row]:
         cell.protection = Protection(locked=True)
     for row in sheet.iter_rows(min_row=first_data_row, max_row=last_data_row, min_col=1, max_col=sheet.max_column):
@@ -100,8 +100,7 @@ def protect_template(path, data_sheet_name="客户导入模板", header_row=1, f
         book[name].protection.selectUnlockedCells = False
     book.save(path)
     verified = load_workbook(path)
-    assert verified[data_sheet_name].protection.sheet
-    assert all(cell.protection.locked for cell in verified[data_sheet_name][header_row])
+    assert not verified[data_sheet_name].protection.sheet
     assert all(not cell.protection.locked for cell in verified[data_sheet_name][first_data_row])
     assert verified["填写说明"].protection.sheet and verified["填写示例"].protection.sheet
 

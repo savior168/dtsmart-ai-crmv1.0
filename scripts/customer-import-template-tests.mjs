@@ -62,8 +62,10 @@ const help = XLSX.utils.sheet_to_json(workbook.Sheets["填写说明"], { header:
 assert.match(help[3][1], /仅“客户名称”和“国家\/地区”必填/);
 assert.match(help[3][1], /电话、邮箱、微信、WhatsApp.*英文分号 ; 分隔.*分别保存/, "模板必须说明一格多联系方式的规范分隔符");
 assert.match(help[6][1], /均为选填，收货人、电话、地址可分别填写/);
-assert.match(help[4][1], /客户阶段不是必填项/);
-assert.match(help[4][1], /仅支持潜在客户/);
+assert.match(help[4][1], /可留空或填写“潜在客户”/);
+assert.match(help[4][1], /批量导入不能设置“意向客户”或“已成交客户”/);
+assert.match(help[4][1], /请导入后在客户详情提交阶段变更原因并上传真实凭证/);
+assert.match(help[4][1], /阶段变更原因并上传真实凭证/);
 assert.match(help[5][1], /S.*50,000/);
 assert.match(help[5][1], /KA.*30,000.*50,000/);
 assert.match(help[5][1], /MA.*10,000.*30,000/);
@@ -71,12 +73,14 @@ assert.match(help[5][1], /A.*8,000.*10,000/);
 assert.match(help[5][1], /B.*5,000.*8,000/);
 assert.match(help[5][1], /C.*2,000.*5,000/);
 assert.match(help[5][1], /D.*2,000/);
-assert.match(help[9][1], /列名为系统标准字段，请勿更改、删除、合并或调换/);
+assert.match(help[9][1], /数据单元格可直接编辑/);
+assert.match(help[9][1], /请勿更改、删除、合并或调换标准列名/);
 const poolHelp = XLSX.utils.sheet_to_json(poolWorkbook.Sheets["填写说明"], { header: 1, defval: "" });
 assert.match(poolHelp[4][1], /统一进入公海“待认领”状态/);
 assert.match(poolHelp[6][1], /均为选填，收货人、电话、地址可分别填写/);
 assert.match(poolHelp[5][1], /仅保留为来源信息/);
-assert.match(poolHelp[9][1], /列名为系统标准字段，请勿更改、删除、合并或调换/);
+assert.match(poolHelp[9][1], /数据单元格可直接编辑/);
+assert.match(poolHelp[9][1], /请勿更改、删除、合并或调换标准列名/);
 assert.deepEqual(await parseImportFile(new File([binary], "客户导入模板.xlsx")), [], "空白客户数据页与说明页不能被识别为客户记录");
 const sheet = workbook.Sheets[workbook.SheetNames[0]];
 const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
@@ -111,11 +115,7 @@ for (const [name, xml] of [["我的客户", privateTemplateXml], ["客户公海"
   assert.equal(requiredStyle, countryStyle, name + " 客户名称和国家使用统一必填标记");
   assert.equal(companyStyle, getCellStyle(xml, "D1"), name + " 公司名称应使用选填列样式");
   assert.notEqual(companyStyle, requiredStyle, name + " 公司名称不能显示成必填红色");
-  assert.match(xml, /<sheetProtection[^>]*sheet="1"/, name + " 模板表头应开启防误改保护");
-  const protection = xml.match(/<sheetProtection[^>]*>/)?.[0] ?? "";
-  for (const action of ["insertRows", "insertColumns", "deleteRows", "deleteColumns"]) {
-    assert.match(protection, new RegExp(`${action}="1"`), name + " 模板保护必须禁止插入或删除列/行破坏标准表头");
-  }
+  assert.doesNotMatch(xml, /<sheetProtection\b/, name + " 数据录入工作表不得受保护，确保下载后可直接编辑");
   assert.match(xml, /<c r="A2" s="17"/, name + " 数据行须保持可填写");
 }
 const customerArchive = XLSX.CFB.read(binary, { type: "buffer" });
