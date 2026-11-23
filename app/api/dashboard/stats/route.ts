@@ -173,7 +173,7 @@ export async function GET(request: NextRequest) {
       try {
       const stockOwnerId = await requestedOwnerId(request, account, "stock.data_all");
       let stockQuery = supabase.from("stock_orders_with_pi_preparer")
-        .select("id,sales_order_id,customer_short_name,stock_number,warehouse_reference_number,status,updated_at")
+        .select("id,sales_order_id,customer_short_name,stock_number,warehouse_reference_number,status,updated_at,updated_by")
         .in("status", ["WAITING", "PREPARING", "RECEIVED", "SORTING", "READY_TO_SHIP", "SHIPPED", "SHORTAGE"])
         .gte("updated_at", fromDate.toISOString()).lt("updated_at", exclusiveTo.toISOString())
         .order("updated_at", { ascending: false }).order("id", { ascending: true }).limit(5);
@@ -204,7 +204,12 @@ export async function GET(request: NextRequest) {
           && Math.abs(Date.parse(event.created_at) - Date.parse(row.updated_at)) <= 2_000);
         if (matchingEvent) latestEvents.set(row.id, matchingEvent);
       }
-      const actorIds = [...new Set([...latestEvents.values()].map((event) => event.created_by).filter(Boolean))];
+      // updated_by belongs to the same row version as updated_at; use it as the reliable actor.
+      // Event timestamps can differ from row timestamps or be absent for non-status edits.
+      const actorIds = [...new Set([
+        ...stocks.map((row) => row.updated_by),
+        ...[...latestEvents.values()].map((event) => event.created_by),
+      ].filter((id): id is string => Boolean(id)))];
       const actorsResult = actorIds.length
         ? await followupReader.from("users").select("id,name,email").in("id", actorIds)
         : { data: [], error: null };
@@ -222,7 +227,9 @@ export async function GET(request: NextRequest) {
           text: dashboardStockActivityText({
             orderNumber: orderNumbers.get(row.sales_order_id) || row.warehouse_reference_number || "订单号未记录",
             customerName: customerNames.get(row.sales_order_id) || row.customer_short_name || "未命名客户",
-            actorName: event ? actors.get(event.created_by) || "操作人未记录" : "操作人未记录",
+            actorName: (row.updated_by && actors.get(row.updated_by))
+              || (event?.created_by && actors.get(event.created_by))
+              || "操作人未记录",
             actionDetail,
             statusLabel: stockProgressLabel(progress), orderedUnits: progress.ordered_units,
             receivedUnits: progress.received_units, preparedUnits: progress.prepared_units,
