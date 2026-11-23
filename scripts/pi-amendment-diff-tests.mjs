@@ -22,6 +22,7 @@ assert.deepEqual(diffPiAmendment([original], [{ ...original, estimated_unit_cost
 assert.deepEqual(diffPiAmendment([original], [{ ...original, description_zh: "改用黑色包装" }], received)
   .map((change) => change.kind), ["SPEC"], "non-identity description changes remain reviewable");
 assert.throws(() => diffPiAmendment([original], [{ ...original, quality_en: "Refurbished" }], received), /已有回货，不能直接替换产品/);
+assert.throws(() => diffPiAmendment([original], [{ ...original, quality_en: "Refurbished" }], tallied), /已有回货，不能直接替换产品/);
 const shippedLine = { ...original, id: "shipped", line_number: 3 };
 const editableLine = { ...original, id: "editable", line_number: 4 };
 const mixedProgress = new Map([

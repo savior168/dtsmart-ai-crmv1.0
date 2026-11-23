@@ -83,7 +83,7 @@ export function diffPiAmendment(
     if (updated && kinds.includes("QUANTITY") && updated.quantity < Math.max(state.received_quantity, prepared)) {
       throw new Error(`第 ${line.line_number ?? line.id} 项变更后数量不能低于已回货/理货数量（${Math.max(state.received_quantity, prepared)} 件）`);
     }
-    if (updated && kinds.includes("REPLACED") && state.received_quantity > 0) {
+    if (updated && kinds.includes("REPLACED") && (state.received_quantity > 0 || prepared > 0)) {
       throw new Error(`第 ${line.line_number ?? line.id} 项已有回货，不能直接替换产品类型/品牌/型号/质量；请先由仓库处理实物`);
     }
     for (const kind of kinds) changes.push({ id: line.id, kind, before: line, after: updated,

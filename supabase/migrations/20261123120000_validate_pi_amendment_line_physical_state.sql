@@ -32,7 +32,8 @@ begin
     select * into candidate
     from jsonb_to_recordset(new.proposed_items) as x(
       id uuid, item_name text, brand text, model text, quality text,
-      description text, description_zh text, preparation_requirement text,
+      description text, description_en text, description_zh text, quality_en text,
+      preparation_requirement text,
       internal_note text, quantity numeric, unit_price_cny numeric,
       estimated_unit_cost_cny numeric
     )
@@ -55,21 +56,23 @@ begin
     end if;
 
     if row(candidate.item_name, candidate.brand, candidate.model, candidate.quality,
-        candidate.description, candidate.description_zh, candidate.preparation_requirement,
+        candidate.quality_en, candidate.description, candidate.description_en,
+        candidate.description_zh, candidate.preparation_requirement,
         candidate.internal_note, candidate.quantity, candidate.unit_price_cny,
         candidate.estimated_unit_cost_cny)
       is distinct from
       row(old_line.item_name, old_line.brand, old_line.model, old_line.quality,
-        old_line.description, old_line.description_zh, old_line.preparation_requirement,
+        old_line.quality_en, old_line.description, old_line.description_en,
+        old_line.description_zh, old_line.preparation_requirement,
         old_line.internal_note, old_line.quantity, old_line.unit_price_cny,
         old_line.estimated_unit_cost_cny)
       and stock_line.shipped_quantity > 0 then
       raise exception '第%项已有交货代数量，不允许变更或删除', old_line.line_number;
     end if;
 
-    if row(candidate.item_name, candidate.brand, candidate.model, candidate.quality)
-      is distinct from row(old_line.item_name, old_line.brand, old_line.model, old_line.quality)
-      and stock_line.received_quantity > 0 then
+    if row(candidate.item_name, candidate.brand, candidate.model, candidate.quality, candidate.quality_en)
+      is distinct from row(old_line.item_name, old_line.brand, old_line.model, old_line.quality, old_line.quality_en)
+      and (stock_line.received_quantity > 0 or stock_line.prepared_quantity > 0) then
       raise exception '第%项已有回货，不能直接替换产品身份；请先由仓库处理实物', old_line.line_number;
     end if;
 
