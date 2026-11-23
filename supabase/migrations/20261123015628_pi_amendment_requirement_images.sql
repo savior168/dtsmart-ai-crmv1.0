@@ -1,4 +1,5 @@
 -- Keep staged requirement images on the amendment until warehouse approval.
+-- Applied to DTS production as pi_amendment_requirement_images (20261123015628).
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
