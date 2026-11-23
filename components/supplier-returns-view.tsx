@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppDialog } from "@/components/ui/app-dialog";
 import { AppSelect } from "@/components/ui/app-select";
 import { CompactDateRange } from "@/components/ui/compact-date-range";
+import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } from "@/lib/reports/date-presets";
 
 type Supplier = { id: string; system_code: string; is_active: boolean };
 type Note = { id: string; note_number: string; document_date: string };
@@ -46,6 +47,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const [noteSearchDraft, setNoteSearchDraft] = useState("");
   const [noteFrom, setNoteFrom] = useState("");
   const [noteTo, setNoteTo] = useState("");
+  const [selectedDatePreset, setSelectedDatePreset] = useState("");
   const [returnPage, setReturnPage] = useState(1);
   const [data, setData] = useState<Data>({ suppliers: [], notes: [], sources: [], returns: [] });
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -97,6 +99,11 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
     || quantity > source.available_quantity + (replacementRestored[source.receipt_allocation_id] || 0)
     || source.shipped_quantity > 0);
   const selectedNoteLoaded = Boolean(noteId && !loading && data.selected_note?.id === noteId);
+  function updateNoteDateRange(from: string, to: string, preset = "") {
+    setNoteFrom(from); setNoteTo(to); setSelectedDatePreset(preset);
+    setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({});
+    setData((current) => ({ ...current, notes: [], sources: [], selected_note: null }));
+  }
   useEffect(() => {
     if (selectedNoteLoaded && replacementOldId) {
       document.getElementById("supplier-return-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -156,24 +163,27 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         </AppSelect></label>
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
           <CompactDateRange label="送货日期" fromLabel="送货开始日期" toLabel="送货结束日期" from={noteFrom} to={noteTo}
-            onFromChange={(value) => { setNoteFrom(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
-            onToChange={(value) => { setNoteTo(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} />
-          {(noteFrom || noteTo || noteSearchDraft) ? <button type="button" onClick={() => { setNoteFrom(""); setNoteTo(""); setNoteSearchDraft(""); setNoteSearch(""); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }} className="h-9 text-blue-700 hover:underline">清除筛选</button> : null}
+            onFromChange={(value) => updateNoteDateRange(value, noteTo)}
+            onToChange={(value) => updateNoteDateRange(noteFrom, value)}
+            presets={BUSINESS_DATE_PRESETS} selectedPreset={selectedDatePreset}
+            onPresetChange={(value) => { if (value) { const range = businessDatePreset(value as BusinessDatePreset); updateNoteDateRange(range.from, range.to, value); } else updateNoteDateRange("", ""); }}
+            onMonthRangeApply={(range) => updateNoteDateRange(range.from, range.to)} />
+          {(noteFrom || noteTo || noteSearchDraft) ? <button type="button" onClick={() => { updateNoteDateRange("", ""); setNoteSearchDraft(""); setNoteSearch(""); }} className="h-9 text-blue-700 hover:underline">清除筛选</button> : null}
         </div>
         <label>送货单<AppSelect value={noteId} onChange={(event) => { setNoteId(event.target.value); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); }}
           onSearchChange={(value) => { setNoteSearchDraft(value); setNoteId(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
-          forceSearch searchValue={noteSearchDraft} searchMaxLength={80} aria-label="按送货单号或完整PI编号查找送货单" className="mt-1 h-10 w-full rounded-lg border px-3" disabled={!supplierId || (noteFrom && noteTo ? noteFrom > noteTo : false)}>
+          forceSearch searchValue={noteSearchDraft} searchMaxLength={80} aria-label="按送货单号或订单编号查找送货单" className="mt-1 h-10 w-full rounded-lg border px-3" disabled={!supplierId || (noteFrom && noteTo ? noteFrom > noteTo : false)}>
           <option value="">请选择送货单</option>{[...data.notes, ...(data.selected_note?.id === noteId && !data.notes.some((note) => note.id === noteId) ? [data.selected_note] : [])].map((note) => <option key={note.id} value={note.id} data-search-text={`${note.note_number} ${note.document_date} ${noteSearch}`}>
-            {note.note_number} · {note.document_date}</option>)}
+            {note.note_number} · {note.document_date}{note.id === noteId && data.related_pi_numbers?.length ? ` · ${data.related_pi_numbers.join("、")}` : ""}</option>)}
         </AppSelect></label>
       </div>
-      <p className="mt-2 text-xs text-slate-500">在送货单下拉框内搜索单号或完整 PI 编号；日期范围仅筛选可选单据，不影响下方退货记录。</p>
+      <p className="mt-2 text-xs text-slate-500">可按送货单号或 D 开头的订单编号查找；日期仅筛选送货单。</p>
       {data.has_more_notes ? <p className="mt-2 text-amber-800">匹配结果较多，仅展示前 100 张；请继续输入完整单号或缩小日期范围。</p> : null}
       {supplierId && !loading && !noteId && data.notes.length === 0 ? <p className="mt-2 text-slate-500">没有匹配的送货单，请核对单号或清除日期筛选。</p> : null}
       {noteId && loading ? <p role="status" className="mt-3 text-slate-500">正在加载送货单来源…</p> : null}
       {selectedNoteLoaded ? <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-950">
         已选 {data.selected_note?.note_number} · {data.selected_note?.document_date}
-        <span className="ml-3">关联 PI：{data.related_pi_numbers?.length ? data.related_pi_numbers.join("、") : "无已关联 PI"}{data.related_pi_limited ? "（关联记录较多，请核对原单）" : ""}</span>
+        <span className="ml-3">关联订单：{data.related_pi_numbers?.length ? data.related_pi_numbers.join("、") : "无"}{data.related_pi_limited ? "（仅显示部分，请核对原单）" : ""}</span>
       </p> : null}
     </section>
     {canManage && selectedNoteLoaded ? <form id="supplier-return-form" onSubmit={submitReturn} className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
@@ -219,7 +229,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         {record.reversal_reason ? <p className="mt-1 text-slate-500">冲正原因：{record.reversal_reason}</p> : null}
         <div className="mt-2 flex flex-wrap gap-3">
           {canManage && ["PENDING", "DISPUTED"].includes(record.status) ? <button type="button" onClick={() => {
-            setNoteSearchDraft(""); setNoteSearch(""); setNoteFrom(""); setNoteTo(""); setNoteId(record.delivery_note_id); setReturnedOn(record.returned_on);
+            setNoteSearchDraft(""); setNoteSearch(""); setNoteFrom(""); setNoteTo(""); setSelectedDatePreset(""); setNoteId(record.delivery_note_id); setReturnedOn(record.returned_on);
             setQuantities(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, String(line.quantity)])));
             setReplacementRestored(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, line.quantity])));
             setReason(record.reason); setReplacementOldId(record.id); setRequestId(crypto.randomUUID());

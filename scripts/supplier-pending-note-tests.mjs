@@ -133,6 +133,9 @@ assert.match(read("supabase/migrations/20261118060929_stock_internal_notes_serve
 assert.match(read("app/api/attachments/[id]/route.ts"), /supplier_delivery_note_id && \["SALES", "ORDER_CLERK"\]/);
 assert.match(read("app/api/stock-orders/missing-documents/route.ts"), /requirePermission\("stock\.view"\)[\s\S]*supplier\.documents\.view/);
 const returnsView = read("components/supplier-returns-view.tsx");
+assert.match(returnsView, /按送货单号或 D 开头的订单编号查找[\s\S]*关联订单：\{data\.related_pi_numbers/, "退货单据查找应使用仓库可识别的订单编号和简短说明");
+assert.match(returnsView, /presets=\{BUSINESS_DATE_PRESETS\}[\s\S]*onMonthRangeApply=\{\(range\) => updateNoteDateRange/, "退货送货日期应支持快捷范围及按月选择");
+assert.match(read("app/api/supplier-returns/route.ts"), /from\("stock_orders"\)\.select\("order_number"\)/, "退货关联订单应读取业务订单编号而非 PI 内部编号");
 assert.match(returnsView, /setReturnConfirmation\(\{ payload,[\s\S]*supplierCode:[\s\S]*noteNumber:[\s\S]*lines:[\s\S]*total, replacing:/, "实物退货提交前须汇总供应商、送货单、逐项数量及金额");
 assert.match(returnsView, /<AppDialog open=\{returnConfirmation !== null\}[\s\S]*核对无误，确认提交/, "实物退货及更正须经明确二次确认");
 console.log("supplier pending note contracts passed");
