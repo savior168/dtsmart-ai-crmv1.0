@@ -16,6 +16,7 @@ type ReturnLine = { id: string; receipt_allocation_id: string; stock_order_item_
   supplier_receipt_allocations?: { product_snapshot: Record<string, unknown> } | null };
 type ReturnRecord = { id: string; delivery_note_id: string; returned_on: string; reason: string;
   status: string; recorded_at: string; review_note: string | null; reversal_reason: string | null;
+  supplier_id: string; suppliers?: { system_code: string } | null;
   related_order_numbers: string[];
   supplier_delivery_notes?: { note_number: string } | null;
   supplier_return_lines: ReturnLine[] };
@@ -53,6 +54,12 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const [noteTo, setNoteTo] = useState("");
   const [selectedDatePreset, setSelectedDatePreset] = useState("");
   const [returnPage, setReturnPage] = useState(1);
+  const [returnSupplierId, setReturnSupplierId] = useState("");
+  const [returnStatus, setReturnStatus] = useState("");
+  const [returnFrom, setReturnFrom] = useState("");
+  const [returnTo, setReturnTo] = useState("");
+  const [returnSearch, setReturnSearch] = useState("");
+  const [returnSearchDraft, setReturnSearchDraft] = useState("");
   const [deepLinkedReturnId, setDeepLinkedReturnId] = useState("");
   const [data, setData] = useState<Data>({ suppliers: [], notes: [], sources: [], returns: [] });
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -68,7 +75,8 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const [error, setError] = useState("");
   const loadSequence = useRef(0);
 
-  const load = useCallback(async (supplier: string, note: string, search: string, from: string, to: string, page: number, targetReturnId = "") => {
+  const load = useCallback(async (supplier: string, note: string, search: string, from: string, to: string,
+    page: number, targetReturnId = "", recordSupplier = "", recordStatus = "", recordFrom = "", recordTo = "", recordSearch = "") => {
     const sequence = ++loadSequence.current;
     setLoading(true);
     try {
@@ -80,12 +88,16 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       if (to) query.set("note_to", to);
       if (targetReturnId) query.set("return_id", targetReturnId);
       query.set("return_page", String(page));
+      if (recordSupplier) query.set("return_supplier_id", recordSupplier);
+      if (recordStatus) query.set("return_status", recordStatus);
+      if (recordFrom) query.set("return_from", recordFrom);
+      if (recordTo) query.set("return_to", recordTo);
+      if (recordSearch) query.set("return_search", recordSearch);
       const response = await fetch(`/api/supplier-returns?${query}`, { cache: "no-store" });
       const body = await response.json() as Data & { error?: string };
       if (!response.ok) throw new Error(body.error || "退货数据加载失败");
       if (sequence === loadSequence.current) {
         setData(body);
-        if (targetReturnId && body.selected_supplier_id && supplier !== body.selected_supplier_id) setSupplierId(body.selected_supplier_id);
         setError("");
       }
     } catch (cause) {
@@ -99,10 +111,17 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
     return () => window.clearTimeout(timer);
   }, [noteSearchDraft]);
   useEffect(() => {
+    const timer = window.setTimeout(() => setReturnSearch(returnSearchDraft.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [returnSearchDraft]);
+  useEffect(() => {
     const target = new URLSearchParams(window.location.search).get("return_id") || "";
     if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(target)) setDeepLinkedReturnId(target);
   }, []);
-  useEffect(() => { void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId); }, [load, supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId]);
+  useEffect(() => { void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId,
+    returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch); },
+  [load, supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId,
+    returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch]);
 
   const selected = useMemo(() => data.sources.flatMap((source) => {
     const quantity = Number(quantities[source.receipt_allocation_id] || 0);
@@ -138,7 +157,8 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       if (body.action === "RECORD" || body.action === "REPLACE") {
         setQuantities({}); setReason(""); setRequestId(crypto.randomUUID()); setReplacementOldId(""); setReplacementRestored({});
       }
-      await load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId);
+      await load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId,
+        returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "退货操作失败");
     } finally {
@@ -172,7 +192,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       <p className="mt-1 text-slate-500">仓库按原送货单登记实际退回的产品；财务核实供应商扣款后，才更新应付款。原回货和付款记录不删除。</p></div>
     <section className="rounded-xl border bg-white p-4 shadow-sm">
       <div className="grid items-end gap-3 lg:grid-cols-[minmax(180px,1fr)_auto_minmax(240px,1.4fr)]">
-        <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setDeepLinkedReturnId(""); setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setReturnPage(1); setData((current) => ({ ...current, notes: [], sources: [], returns: [], selected_note: null })); }}
+        <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
           forceSearch aria-label="选择退货供应商" className="mt-1 h-10 w-full rounded-lg border px-3">
           <option value="">请选择供应商</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code}{supplier.is_active ? "" : " · 已停用"}</option>)}
         </AppSelect></label>
@@ -233,10 +253,27 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         <button type="submit" disabled={busy || loading || !selected.length || invalidQuantity || !reason.trim()}
           className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40">{busy ? "登记中…" : replacementOldId ? "原子更正并留痕" : "确认实物退货并留痕"}</button></div>
     </form> : null}
-    <section className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><h2 className="font-semibold">退货记录</h2>
-      <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId)} className="text-blue-700">刷新</button></div>
+    <section className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><div><h2 className="font-semibold">退货记录</h2><p className="mt-1 text-xs text-slate-500">记录筛选独立于上方登记条件；不选供应商时显示你有权限查看的全部记录。</p></div>
+      <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId,
+        returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch)} className="text-blue-700">刷新</button></div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_minmax(150px,1fr)_minmax(130px,0.8fr)_minmax(130px,0.8fr)_auto]">
+        <label className="text-xs text-slate-600">供应商<AppSelect value={returnSupplierId} onChange={(event) => { setReturnSupplierId(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }}
+          aria-label="按供应商筛选退货记录" className="mt-1 h-10 w-full rounded-lg border px-3">
+          <option value="">全部供应商</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code}</option>)}
+        </AppSelect></label>
+        <label className="text-xs text-slate-600">退货状态<AppSelect value={returnStatus} onChange={(event) => { setReturnStatus(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }}
+          aria-label="按状态筛选退货记录" className="mt-1 h-10 w-full rounded-lg border px-3">
+          <option value="">全部状态</option>{Object.entries(statusText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </AppSelect></label>
+        <label className="text-xs text-slate-600">送货单号／D 或 PI<input value={returnSearchDraft} maxLength={80} placeholder="搜索送货单、订单编号" aria-label="搜索退货记录送货单或订单编号"
+          onChange={(event) => { setReturnSearchDraft(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }} className="mt-1 h-10 w-full rounded-lg border px-3" /></label>
+        <label className="text-xs text-slate-600">退货开始日期<input type="date" max={returnTo || undefined} value={returnFrom} onChange={(event) => { setReturnFrom(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }} className="mt-1 h-10 w-full rounded-lg border px-3" /></label>
+        <label className="text-xs text-slate-600">退货结束日期<input type="date" min={returnFrom || undefined} value={returnTo} onChange={(event) => { setReturnTo(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }} className="mt-1 h-10 w-full rounded-lg border px-3" /></label>
+        <button type="button" onClick={() => { setReturnSupplierId(""); setReturnStatus(""); setReturnFrom(""); setReturnTo(""); setReturnSearchDraft(""); setReturnSearch(""); setReturnPage(1); setDeepLinkedReturnId(""); }}
+          className="mt-4 h-10 rounded-lg border px-3 text-blue-700">清除筛选</button>
+      </div>
       <div className="mt-3 space-y-2">{!loading && data.returns.map((record) => <div key={record.id} className={`rounded-lg border p-3 ${record.id === deepLinkedReturnId ? "border-blue-300 bg-blue-50/40 ring-1 ring-blue-200" : ""}`}>
-        <div className="flex flex-wrap justify-between gap-2"><div><span className="text-slate-500">原送货单：</span><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
+        <div className="flex flex-wrap justify-between gap-2"><div><span className="font-medium text-slate-700">{record.suppliers?.system_code || "未知供应商"}</span><span className="mx-2 text-slate-300">·</span><span className="text-slate-500">原送货单：</span><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
           <span className="ml-2 text-slate-500">{record.returned_on}</span><span className="ml-2 rounded bg-slate-100 px-2 py-0.5">{statusText[record.status] || record.status}</span></div>
           <strong>{currency(record.supplier_return_lines.reduce((sum, line) => sum + Number(line.amount_cny), 0))}</strong></div>
         <p className="mt-1 text-blue-800">关联 PI：{record.related_order_numbers.length ? record.related_order_numbers.join("、") : "未关联"}</p>
@@ -249,7 +286,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         {record.reversal_reason ? <p className="mt-1 text-slate-500">冲正原因：{record.reversal_reason}</p> : null}
         <div className="mt-2 flex flex-wrap gap-3">
           {canManage && ["PENDING", "DISPUTED"].includes(record.status) ? <button type="button" onClick={() => {
-            setNoteSearchDraft(""); setNoteSearch(""); setNoteFrom(""); setNoteTo(""); setSelectedDatePreset(""); setNoteId(record.delivery_note_id); setReturnedOn(record.returned_on);
+            setSupplierId(record.supplier_id); setNoteSearchDraft(""); setNoteSearch(""); setNoteFrom(""); setNoteTo(""); setSelectedDatePreset(""); setNoteId(record.delivery_note_id); setReturnedOn(record.returned_on);
             setQuantities(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, String(line.quantity)])));
             setReplacementRestored(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, line.quantity])));
             setReason(record.reason); setReplacementOldId(record.id); setRequestId(crypto.randomUUID());
@@ -263,10 +300,9 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
             <button type="button" onClick={() => setActionDraft({ action: "APPROVE_REVERSAL", record, approve: false, note: "" })} className="text-rose-700">驳回冲正</button></> : null}
           {canCredit && record.status === "REVERSAL_APPROVED" ? <button type="button" onClick={() => setActionDraft({ action: "APPROVE_REVERSAL", record, approve: false, note: "" })} className="text-rose-700">撤销冲正批准</button> : null}
         </div></div>)}
-        {!loading && supplierId && data.returns.length === 0 ? <p className="rounded-lg bg-slate-50 p-3 text-slate-500">该供应商暂无退货记录。</p> : null}
-        {loading && supplierId ? <p role="status" className="rounded-lg bg-slate-50 p-3 text-slate-500">正在加载退货记录…</p> : null}
-        {!supplierId ? <p className="rounded-lg bg-slate-50 p-3 text-slate-500">请先选择供应商查看退货记录。</p> : null}
-      </div>{supplierId && (data.returns.length > 0 || returnPage > 1) ? <div className="mt-3 flex items-center justify-end gap-3"><button type="button" disabled={loading || returnPage <= 1}
+        {!loading && data.returns.length === 0 ? <p className="rounded-lg bg-slate-50 p-3 text-slate-500">当前记录筛选条件下没有退货记录。</p> : null}
+        {loading ? <p role="status" className="rounded-lg bg-slate-50 p-3 text-slate-500">正在加载退货记录…</p> : null}
+      </div>{(data.returns.length > 0 || returnPage > 1) ? <div className="mt-3 flex items-center justify-end gap-3"><button type="button" disabled={loading || returnPage <= 1}
         onClick={() => setReturnPage((value) => value - 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">上一页</button>
         <span>第 {returnPage} 页</span><button type="button" disabled={loading || !data.has_more_returns}
           onClick={() => setReturnPage((value) => value + 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">下一页</button></div> : null}</section>
