@@ -31,6 +31,9 @@ const mixedProgress = new Map([
 ]);
 assert.deepEqual(diffPiAmendment([shippedLine, editableLine], [shippedLine, { ...editableLine, quantity: 12 }], mixedProgress)
   .map((change) => change.kind), ["QUANTITY"], "a shipped line must not block quantity changes on a different untouched line");
+const shippedEnglishLine = { ...shippedLine, quality_en: "Original Pulled", description_en: "Original display panel" };
+assert.deepEqual(diffPiAmendment([shippedEnglishLine, editableLine], [shippedEnglishLine, { ...editableLine, quantity: 12 }], mixedProgress)
+  .map((change) => change.kind), ["QUANTITY"], "unchanged English product fields must remain in the payload so a shipped row is not falsely treated as changed");
 const sameProductNewLine = { ...original, id: "new-same-product", line_number: null };
 assert.deepEqual(diffPiAmendment([shippedLine], [shippedLine, sameProductNewLine], new Map([[shippedLine.id,
   { received_quantity: 5, prepared_quantity: 5, shipped_quantity: 5 }]])).map((change) => change.kind), ["ADDED"],

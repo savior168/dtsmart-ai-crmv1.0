@@ -5,6 +5,9 @@ import { latestAppliedPiAmendmentHighlights } from "../lib/orders/pi-amendment-h
 
 const amendmentUi = readFileSync(new URL("../components/pi-amendment-panels.tsx", import.meta.url), "utf8");
 const orderFormUi = readFileSync(new URL("../components/pi-order-form.tsx", import.meta.url), "utf8");
+const orderDetailUi = readFileSync(new URL("../components/order-detail-view.tsx", import.meta.url), "utf8");
+assert.match(orderDetailUi, /quality_en: item\.quality_en \|\| ""[\s\S]*description_en: item\.description_en \|\| ""/,
+  "PI变更载荷必须保留既有产品的英文质量和描述，避免数据库误判已交货代行被修改");
 for (const [name, source] of [["PI变更", amendmentUi], ["PI创建", orderFormUi]]) {
   assert.ok(source.includes('...(currency !== "CNY" ? [`销售单价（'), `${name}应仅在外币单据显示外币单价列`);
   assert.ok(source.includes('...(currency !== "CNY" ? [`销售金额（'), `${name}应仅在外币单据显示外币金额列`);
