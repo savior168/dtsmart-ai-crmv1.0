@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     if (!Number.isSafeInteger(page) || page < 1 || page > 100000) throw new Error("页码无效");
     const admin = createAdminClient();
     const { data, error, count } = await admin.from("supplier_receipt_source_change_requests")
-      .select("id,stock_order_id,original_allocation_id,quantity,destination_supplier_id,destination_note_number,destination_document_date,reason,requested_at,source_note_id", { count: "exact" })
+      .select("id,stock_order_id,original_allocation_id,quantity,destination_supplier_id,destination_note_number,destination_document_date,destination_purchase_unit_price_cny,destination_latest_cost_cny,reason,requested_at,source_note_id", { count: "exact" })
       .eq("status", "PENDING").order("requested_at", { ascending: true })
       .range((page - 1) * 50, page * 50 - 1);
     if (error) throw error;
