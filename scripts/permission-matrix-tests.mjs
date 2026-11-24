@@ -32,6 +32,10 @@ const cases = [
   ["仓库员无PI页面不能预览", account("WAREHOUSE", ["orders.preview"]), "orders.preview", false],
   ["财务员可查看对账", account("FINANCE", ["supplier.reconciliation.view"]), "supplier.reconciliation.view", true],
   ["销售员误授权仍不可查看供应商档案", account("SALES", ["suppliers.view"]), "suppliers.view", false],
+  ["销售员未授权时不能查看供应商退货", account("SALES", []), "suppliers.returns.view", false],
+  ["系统管理员可将退货记录查看权单独授予销售员", account("SALES", ["suppliers.returns.view"]), "suppliers.returns.view", true],
+  ["供应商退货登记仅在登记、仓库更新和采购核价均授权后可用", account("ORDER_CLERK", ["suppliers.returns.view", "suppliers.returns.manage", "stock.update", "stock.procurement.edit"]), "suppliers.returns.manage", true],
+  ["供应商退货财务核对可按权限显式授权", account("SALES", ["suppliers.returns.view", "suppliers.returns.credit"]), "suppliers.returns.credit", true],
   ["制单员误授权仍不可查看供应商对账", account("ORDER_CLERK", ["supplier.reconciliation.view"]), "supplier.reconciliation.view", false],
   ["财务员默认不能维护供应商", account("FINANCE", ["suppliers.view"]), "suppliers.manage", false],
   ["管理员可单独授权财务员维护供应商", account("FINANCE", ["suppliers.view", "suppliers.manage"]), "suppliers.manage", true],
@@ -129,8 +133,32 @@ assert.match(notificationParentMigration, /old_rule constant text := 'when p_per
 assert.match(notificationParentMigration, /new_rule constant text := 'when p_permission like ''system\.notifications\.%'' then ''notifications\.view'''/);
 assert.match(notificationParentMigration, /old_core_pages constant text := '''system\.roles\.view'',''system\.notifications\.view'''/);
 const splitMigration = readFileSync(new URL("../supabase/migrations/20261109101514_split_performance_customer_page_permissions.sql", import.meta.url), "utf8");
+const supplierReturnPermissionMigration = readFileSync(new URL(
+  "../supabase/migrations/20261124101500_configurable_supplier_return_permissions.sql", import.meta.url), "utf8");
+const supplierReturnDefaultsMigration = readFileSync(new URL(
+  "../supabase/migrations/20261123033321_supplier_returns_ledger.sql", import.meta.url), "utf8");
 assert.match(splitMigration, /when 'customers\.view' then array\['customers\.pool\.view', 'customers\.mine\.view'\]/);
 assert.match(splitMigration, /when 'reports\.view' then array\['sales\.performance\.view'\]/);
+assert.match(supplierReturnPermissionMigration, /warehouse_signatures text\[\] := array\[/);
+assert.match(supplierReturnPermissionMigration, /finance_signatures text\[\] := array\[/);
+assert.match(supplierReturnPermissionMigration, /current_user_has_business_permission\(/);
+assert.match(supplierReturnDefaultsMigration, /\('WAREHOUSE','suppliers\.returns\.manage',true\)/);
+assert.match(supplierReturnDefaultsMigration, /\('FINANCE','suppliers\.returns\.manage',false\)/);
+assert.match(supplierReturnDefaultsMigration, /\('FINANCE','suppliers\.returns\.credit',true\)/);
+assert.match(supplierReturnPermissionMigration, /role_guard := 'actor\.id is null or actor\.role not in \(''WAREHOUSE'',''ADMIN''\)'/);
+assert.match(supplierReturnPermissionMigration, /role_guard := 'actor\.id is null or actor\.role not in \(''FINANCE'',''ADMIN''\)'/);
+assert.match(supplierReturnPermissionMigration, /if strpos\(definition, role_guard\) = 0[\s\S]*raise exception/,
+  "permission migration must fail closed when a production RPC changes unexpectedly");
+for (const signature of [
+  "public.supplier_return_sources(uuid,uuid)",
+  "public.record_supplier_return(uuid,uuid,uuid,date,text,jsonb)",
+  "public.cancel_pending_supplier_return(uuid,text)",
+  "public.replace_pending_supplier_return(uuid,uuid,uuid,date,text,jsonb)",
+  "public.request_supplier_return_reversal(uuid,text)",
+  "public.finalize_supplier_return_reversal(uuid)",
+  "public.review_supplier_return(uuid,boolean,text)",
+  "public.approve_supplier_return_reversal(uuid,boolean,text)",
+]) assert.ok(supplierReturnPermissionMigration.includes(`'${signature}'`), `${signature} must enforce configurable permissions`);
 const effectiveDbPages = [
   { prefix: "suppliers.returns.", page: "suppliers.returns.view" },
   { prefix: "supplier.documents.", page: "supplier.documents.view" },
