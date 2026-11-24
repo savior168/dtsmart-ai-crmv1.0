@@ -143,7 +143,7 @@ type Payload = {
   items: Item[];
   cancelled_items?: Item[];
   receipts?: Receipt[];
-  source_change_requests?: Array<{ id: string; status: "PENDING" | "APPLIED" | "REJECTED"; quantity: number; destination_note_number: string; reason: string; requested_at: string }>;
+  source_change_requests?: Array<{ id: string; status: "PENDING" | "APPLIED" | "REJECTED"; quantity: number; destination_supplier_code: string; destination_note_number: string; reason: string; requested_at: string; stock_order_item_id: string | null }>;
   delivery_notes?: SupplierDeliveryNoteView[];
   events: Event[];
   amendments: WarehousePiChange[];
@@ -199,6 +199,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
   const [savingItemId, setSavingItemId] = useState<string | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const orderVersion = useRef("");
+  const sourceChangeFocusHandled = useRef("");
   const [receivingSearch, setReceivingSearch] = useState("");
   const [pendingOnly, setPendingOnly] = useState(false);
   const [stageFilter, setStageFilter] = useState<"ALL" | StockItemProgressKey>("ALL");
@@ -273,6 +274,13 @@ export function StockOrderDetailView({ id }: { id: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    const changeId = new URLSearchParams(window.location.search).get("source_change_id") || "";
+    if (!changeId || sourceChangeFocusHandled.current === changeId
+      || !data?.source_change_requests?.some((change) => change.id === changeId)) return;
+    sourceChangeFocusHandled.current = changeId;
+    document.getElementById(`source-change-request-${changeId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [data?.source_change_requests]);
   async function loadEvents(page: number) {
     setEventsLoading(true);
     const response = await fetch(`/api/stock-orders/${id}/events?page=${page}`, { cache: "no-store" }).catch(() => null);
@@ -1069,8 +1077,18 @@ export function StockOrderDetailView({ id }: { id: string }) {
                               quantity: (previous?.quantity || 0) + receipt.quantity });
                           }
                           const activeSources = [...sources.values()].filter((source) => source.quantity > 0);
-                          return activeSources.length ? <div className="max-h-20 space-y-1 overflow-y-auto text-xs" title={activeSources.map((source) => `${source.label} · ${source.quantity} 件`).join("\n")}>{activeSources.map((source) => <div key={source.label} className="break-all">{source.label} · {source.quantity} 件</div>)}</div>
-                            : <span className="text-slate-400">未关联送货单</span>;
+                          const pendingSources = (data.source_change_requests || []).filter((change) =>
+                            change.status === "PENDING" && change.stock_order_item_id === item.id);
+                          return <div className="max-h-28 space-y-1 overflow-y-auto text-xs" title={[
+                            ...activeSources.map((source) => `${source.label} · ${source.quantity} 件`),
+                            ...pendingSources.map((change) => `待财务核对：${change.quantity} 件转至 ${change.destination_supplier_code} · ${change.destination_note_number}`),
+                          ].join("\n")}>
+                            {activeSources.map((source) => <div key={source.label} className="break-all">{source.label} · {source.quantity} 件</div>)}
+                            {pendingSources.map((change) => <div key={change.id} className="break-words rounded bg-amber-50 px-1.5 py-1 text-amber-800">
+                              待财务核对：{change.quantity} 件转至 {change.destination_supplier_code} · {change.destination_note_number}（原来源暂有效）
+                            </div>)}
+                            {!activeSources.length && !pendingSources.length ? <span className="text-slate-400">未关联送货单</span> : null}
+                          </div>;
                         })()}
                       </td>
                       <td className="px-2 py-2">
@@ -1183,7 +1201,9 @@ export function StockOrderDetailView({ id }: { id: string }) {
             <h2 id="stock-receipt-records" className="scroll-mt-24 font-semibold">回货送货单记录</h2>
             <p className="mt-1 text-xs text-slate-500">未理货数量可冲正；已理货或交货代的数量不可直接减少，来源录错可更正。涉及付款或已核对单据时，由财务审核。</p>
             {sourceChangeNotice ? <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{sourceChangeNotice}</p> : null}
-            {data.source_change_requests?.length ? <div className="mt-2 rounded-lg border border-amber-100 bg-amber-50/50 p-2 text-xs"><strong>回货来源更正申请</strong>{data.source_change_requests.map((change) => <p key={change.id} className="mt-1">{new Date(change.requested_at).toLocaleString("zh-CN")} · {change.quantity} 件转至 {change.destination_note_number} · {change.status === "PENDING" ? "待财务核对，原账款未变" : change.status === "APPLIED" ? "财务已核准并留痕更正" : "财务已驳回，请核对后重填"}</p>)}</div> : null}
+            {data.source_change_requests?.length ? <div className="mt-2 rounded-lg border border-amber-100 bg-amber-50/50 p-2 text-xs"><strong>回货来源更正申请</strong>{data.source_change_requests.map((change) => <p id={`source-change-request-${change.id}`} key={change.id} className="mt-1 scroll-mt-24">
+              {new Date(change.requested_at).toLocaleString("zh-CN")} · 第 {items.find((item) => item.id === change.stock_order_item_id)?.line_number || "—"} 项 · {change.quantity} 件：转至 {change.destination_supplier_code} · {change.destination_note_number} · {change.status === "PENDING" ? "待财务核对，原来源和原账款暂未变" : change.status === "APPLIED" ? "财务已核准，来源已转移并留痕" : "财务已驳回，请核对后重填"}
+            </p>)}</div> : null}
             <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[860px] text-left text-xs">
               <thead><tr className="border-b text-slate-500"><th className="py-2">产品行</th><th>供应商代码</th><th>送货单号</th><th>送货日期</th><th>本次回货</th><th>采购单价</th><th>金额</th><th>操作</th></tr></thead>
               <tbody>{data.receipts.map((receipt) => {
