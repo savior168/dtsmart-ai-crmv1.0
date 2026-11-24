@@ -57,7 +57,7 @@ export function SupplierSourceChangeReview({ onApplied }: { onApplied: () => voi
       setError(cause instanceof Error ? cause.message : "来源更正审核失败");
     } finally { setBusy(false); }
   }
-  return <section className="rounded-xl border bg-white p-4 shadow-sm" aria-label="待财务核对的回货来源更正">
+  return <section id="supplier-source-change-review" className="scroll-mt-24 rounded-xl border bg-white p-4 shadow-sm" aria-label="待财务核对的回货来源更正">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="font-semibold">待财务核对的回货来源更正</h2><p className="mt-1 text-xs text-slate-500">仓库提交录错来源的更正申请；批准会原子转移产品应付，不改动实物数量和原付款流水。原供应商多付款留作待抵／待退，纸单需重新核对。</p></div>
       <button type="button" onClick={() => void load()} disabled={busy} className="rounded-lg border px-3 py-1.5 text-xs text-blue-700 disabled:opacity-40">刷新申请</button>

@@ -34,37 +34,150 @@ async function businessOrderNumbers(admin: ReturnType<typeof createAdminClient>,
   return numbers;
 }
 
+const returnRecordSelect = "id,supplier_id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,suppliers(system_code,short_name,english_short_name),supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))";
+
+async function loadReturnRecords(admin: ReturnType<typeof createAdminClient>, options: {
+  supplierId: string; status: string; from: string; to: string; search: string; returnId: string; page: number;
+}) {
+  let matchingReturnIds: string[] | null = null;
+  const search = options.search.replace(/[%_,().\\]/g, "");
+  if (options.search && !search) throw new Error("请填写有效的送货单号或 PI 编号");
+  if (search) {
+    const ids = new Set<string>();
+    let noteMatches = admin.from("supplier_delivery_notes").select("id")
+      .ilike("note_number", `%${search}%`).limit(1001);
+    if (options.supplierId) noteMatches = noteMatches.eq("supplier_id", options.supplierId);
+    const noteRows = await noteMatches;
+    if (noteRows.error) throw noteRows.error;
+    if ((noteRows.data || []).length >= 1000) throw new Error("匹配送货单较多，请输入更完整的单号");
+    const noteIds = (noteRows.data || []).map((row) => row.id);
+    if (noteIds.length) {
+      let noteReturnQuery = admin.from("supplier_returns").select("id").in("delivery_note_id", noteIds);
+      if (options.supplierId) noteReturnQuery = noteReturnQuery.eq("supplier_id", options.supplierId);
+      const noteReturns = await noteReturnQuery.limit(1001);
+      if (noteReturns.error) throw noteReturns.error;
+      if ((noteReturns.data || []).length >= 1000) throw new Error("匹配退货记录较多，请缩小查询范围");
+      for (const row of noteReturns.data || []) ids.add(row.id);
+    }
+
+    if (/^D\d{6,}$/i.test(search) || /^PI[-A-Z0-9]{8,}$/i.test(search)) {
+      const matchingOrders = await (search.toUpperCase().startsWith("PI")
+        ? admin.from("stock_orders").select("id").eq("quote_number", search.toUpperCase()).limit(21)
+        : admin.from("stock_orders").select("id").eq("warehouse_reference_number", search.toUpperCase()).limit(21));
+      if (matchingOrders.error) throw matchingOrders.error;
+      const orderIds = (matchingOrders.data || []).slice(0, 20).map((row) => row.id);
+      if (search.toUpperCase().startsWith("D")) {
+        const salesOrders = await admin.from("sales_orders").select("id")
+          .eq("warehouse_reference_number", search.toUpperCase()).limit(21);
+        if (salesOrders.error) throw salesOrders.error;
+        const salesIds = (salesOrders.data || []).slice(0, 20).map((row) => row.id);
+        if (salesIds.length) {
+          const linkedStock = await admin.from("stock_orders").select("id").in("sales_order_id", salesIds).limit(21);
+          if (linkedStock.error) throw linkedStock.error;
+          orderIds.push(...(linkedStock.data || []).slice(0, 20).map((row) => row.id));
+        }
+      }
+      const uniqueOrderIds = [...new Set(orderIds)];
+      if (uniqueOrderIds.length) {
+        const items = await admin.from("stock_order_items").select("id")
+          .in("stock_order_id", uniqueOrderIds).limit(1001);
+        if (items.error) throw items.error;
+        if ((items.data || []).length >= 1000) throw new Error("订单关联产品较多，请输入更完整的 D/PI 单号");
+        const itemIds = (items.data || []).map((row) => row.id);
+        if (itemIds.length) {
+          const lines = await admin.from("supplier_return_lines").select("supplier_return_id")
+            .in("stock_order_item_id", itemIds).limit(1001);
+          if (lines.error) throw lines.error;
+          if ((lines.data || []).length >= 1000) throw new Error("匹配退货记录较多，请缩小查询范围");
+          for (const row of lines.data || []) ids.add(row.supplier_return_id);
+        }
+      }
+    }
+    matchingReturnIds = [...ids];
+  }
+
+  let query = admin.from("supplier_returns").select(returnRecordSelect)
+    .order("returned_on", { ascending: false }).order("recorded_at", { ascending: false })
+    .range((options.page - 1) * 50, options.page * 50 - 1);
+  if (options.returnId) query = query.eq("id", options.returnId);
+  else {
+    if (options.supplierId) query = query.eq("supplier_id", options.supplierId);
+    if (options.status) query = query.eq("status", options.status);
+    if (options.from) query = query.gte("returned_on", options.from);
+    if (options.to) query = query.lte("returned_on", options.to);
+    if (matchingReturnIds) {
+      if (!matchingReturnIds.length) return { rows: [], hasMore: false };
+      query = query.in("id", matchingReturnIds);
+    }
+  }
+  const result = await query;
+  if (result.error) throw result.error;
+  const rows = result.data || [];
+  const itemIds = [...new Set(rows.flatMap((record) =>
+    (record.supplier_return_lines || []).map((line) => line.stock_order_item_id).filter(Boolean)))];
+  const itemOrders = new Map<string, string>();
+  for (let offset = 0; offset < itemIds.length; offset += 100) {
+    const items = await admin.from("stock_order_items").select("id,stock_order_id").in("id", itemIds.slice(offset, offset + 100));
+    if (items.error) throw items.error;
+    for (const item of items.data || []) if (item.stock_order_id) itemOrders.set(item.id, item.stock_order_id);
+  }
+  const orderNumbers = await businessOrderNumbers(admin, [...new Set(itemOrders.values())]);
+  const enriched = rows.map((record) => ({
+    ...record,
+    supplier_return_lines: (record.supplier_return_lines || []).map((line) => {
+      const orderId = line.stock_order_item_id ? itemOrders.get(line.stock_order_item_id) : null;
+      return { ...line, order_reference_number: orderId ? orderNumbers.get(orderId) || null : null };
+    }),
+  })).map((record) => ({
+    ...record,
+    related_order_numbers: [...new Set(record.supplier_return_lines
+      .map((line) => line.order_reference_number).filter((number): number is string => Boolean(number)))].sort(),
+  }));
+  return { rows: enriched, hasMore: options.returnId ? false : rows.length === 50 };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { supabase, account } = await requirePermission("suppliers.returns.view");
     assertSupplierRoleAllowed(account.role);
     const supplierId = request.nextUrl.searchParams.get("supplier_id") || "";
+    const returnSupplierId = request.nextUrl.searchParams.get("return_supplier_id") || "";
     const noteId = request.nextUrl.searchParams.get("note_id") || "";
     const returnId = request.nextUrl.searchParams.get("return_id") || "";
+    const returnStatus = request.nextUrl.searchParams.get("return_status") || "";
+    const returnFrom = request.nextUrl.searchParams.get("return_from") || "";
+    const returnTo = request.nextUrl.searchParams.get("return_to") || "";
+    const returnSearch = (request.nextUrl.searchParams.get("return_search") || "").trim();
     const noteSearch = (request.nextUrl.searchParams.get("note_search") || "").trim();
     const noteFrom = request.nextUrl.searchParams.get("note_from") || "";
     const noteTo = request.nextUrl.searchParams.get("note_to") || "";
     const returnPage = Number(request.nextUrl.searchParams.get("return_page") || "1");
-    if (supplierId && !uuid.test(supplierId) || noteId && !uuid.test(noteId) || returnId && !uuid.test(returnId)) throw new Error("供应商、送货单或退货记录参数无效");
-    if (noteSearch.length > 80 || !Number.isSafeInteger(returnPage) || returnPage < 1 || returnPage > 10000) throw new Error("搜索或分页参数无效");
+    if (supplierId && !uuid.test(supplierId) || returnSupplierId && !uuid.test(returnSupplierId) || noteId && !uuid.test(noteId) || returnId && !uuid.test(returnId)) throw new Error("供应商、送货单或退货记录参数无效");
+    if (noteSearch.length > 80 || returnSearch.length > 80 || !Number.isSafeInteger(returnPage) || returnPage < 1 || returnPage > 10000) throw new Error("搜索或分页参数无效");
+    if (!['', 'PENDING', 'CREDITED', 'DISPUTED', 'CANCELLED', 'REVERSAL_REQUESTED', 'REVERSAL_APPROVED', 'REVERSED'].includes(returnStatus)) throw new Error("退货记录状态无效");
     if ((noteFrom && !date.test(noteFrom)) || (noteTo && !date.test(noteTo)) || (noteFrom && noteTo && noteFrom > noteTo)) throw new Error("送货日期范围无效");
+    if ((returnFrom && !date.test(returnFrom)) || (returnTo && !date.test(returnTo)) || (returnFrom && returnTo && returnFrom > returnTo)) throw new Error("退货日期范围无效");
     const admin = createAdminClient();
-    let resolvedSupplierId = supplierId;
+    const resolvedSupplierId = supplierId;
+    let resolvedReturnSupplierId = returnSupplierId;
     if (returnId) {
       const targetReturn = await admin.from("supplier_returns").select("id,supplier_id").eq("id", returnId).maybeSingle();
       if (targetReturn.error) throw targetReturn.error;
-      if (!targetReturn.data || supplierId && supplierId !== targetReturn.data.supplier_id) throw new Error("退货记录不存在或不属于当前供应商");
-      resolvedSupplierId = targetReturn.data.supplier_id;
+      if (!targetReturn.data || returnSupplierId && returnSupplierId !== targetReturn.data.supplier_id) throw new Error("退货记录不存在或不属于当前筛选供应商");
+      resolvedReturnSupplierId = targetReturn.data.supplier_id;
     }
     const suppliers = await admin.from("suppliers")
       .select("id,system_code,is_active").order("system_code").limit(1000);
     if (suppliers.error) throw suppliers.error;
-    if (!resolvedSupplierId) return NextResponse.json({ suppliers: suppliers.data || [], notes: [], returns: [], sources: [] });
+    const returnResult = await loadReturnRecords(admin, { supplierId: resolvedReturnSupplierId, status: returnStatus,
+      from: returnFrom, to: returnTo, search: returnSearch, returnId, page: returnPage });
+    if (!resolvedSupplierId) return NextResponse.json({ suppliers: suppliers.data || [], notes: [], returns: returnResult.rows,
+      sources: [], has_more_returns: returnResult.hasMore, return_page: returnPage });
     // Resolve the user-entered D reference through recorded receipt sources;
     // stock_orders.order_number is the system-generated PI identifier.
     let piNoteIds: string[] = [];
     let searchLimited = false;
-    if (/^D\d{6,}$/i.test(noteSearch) || /^PI[-\d]{8,}$/i.test(noteSearch)) {
+    if (/^D\d{6,}$/i.test(noteSearch) || /^PI[-A-Z0-9]{8,}$/i.test(noteSearch)) {
       const matchingOrders = await (noteSearch.toUpperCase().startsWith("PI")
         ? admin.from("stock_orders").select("id").eq("quote_number", noteSearch.toUpperCase()).limit(21)
         : admin.from("stock_orders").select("id").eq("warehouse_reference_number", noteSearch.toUpperCase()).limit(21));
@@ -115,41 +228,8 @@ export async function GET(request: NextRequest) {
         ? noteQuery.or(`note_number.ilike.%${safeSearch}%,id.in.(${piNoteIds.join(",")})`)
         : noteQuery.ilike("note_number", `%${safeSearch}%`);
     }
-    let returnQuery = admin.from("supplier_returns").select("id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))")
-      .eq("supplier_id", resolvedSupplierId).order("recorded_at", { ascending: false })
-      .range((returnPage - 1) * 50, returnPage * 50 - 1);
-    if (returnId) returnQuery = admin.from("supplier_returns").select("id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))")
-      .eq("id", returnId).eq("supplier_id", resolvedSupplierId);
-    const [notes, returns] = await Promise.all([
-      noteQuery,
-      returnQuery,
-    ]);
-    if (notes.error || returns.error) throw notes.error || returns.error;
-    // A return line belongs to a specific PI/stock-order item. Enrich each
-    // line through that FK so the record never guesses a PI from product text
-    // or from another item on the same delivery note.
-    const returnRows = returns.data || [];
-    const returnItemIds = [...new Set(returnRows.flatMap((record) =>
-      (record.supplier_return_lines || []).map((line) => line.stock_order_item_id).filter(Boolean)))];
-    const returnItemOrders = new Map<string, string>();
-    for (let offset = 0; offset < returnItemIds.length; offset += 100) {
-      const items = await admin.from("stock_order_items").select("id,stock_order_id")
-        .in("id", returnItemIds.slice(offset, offset + 100));
-      if (items.error) throw items.error;
-      for (const item of items.data || []) if (item.stock_order_id) returnItemOrders.set(item.id, item.stock_order_id);
-    }
-    const returnOrderNumbers = await businessOrderNumbers(admin, [...new Set(returnItemOrders.values())]);
-    const returnsWithOrderNumbers = returnRows.map((record) => ({
-      ...record,
-      supplier_return_lines: (record.supplier_return_lines || []).map((line) => {
-        const orderId = line.stock_order_item_id ? returnItemOrders.get(line.stock_order_item_id) : null;
-        return { ...line, order_reference_number: orderId ? returnOrderNumbers.get(orderId) || null : null };
-      }),
-    })).map((record) => ({
-      ...record,
-      related_order_numbers: [...new Set(record.supplier_return_lines
-        .map((line) => line.order_reference_number).filter((number): number is string => Boolean(number)))].sort(),
-    }));
+    const notes = await noteQuery;
+    if (notes.error) throw notes.error;
     // Show the D references beside every candidate note, not only after a
     // warehouse user selects it. Read the recorded allocation relationship;
     // never infer a PI from a similar delivery-note number.
@@ -222,11 +302,10 @@ export async function GET(request: NextRequest) {
         order_reference_number: sourceOrderNumbers.get(String(row.stock_order_id || "")) || null }));
     }
     return NextResponse.json({ suppliers: suppliers.data || [], notes: notes.data || [], note_order_numbers: noteOrderNumbers,
-      returns: returnsWithOrderNumbers, sources, selected_note: selectedNoteData,
-      ...(returnId ? { selected_return_id: returnId, selected_supplier_id: resolvedSupplierId } : {}),
+      returns: returnResult.rows, sources, selected_note: selectedNoteData,
       related_order_numbers: relatedOrderNumbers, related_orders_limited: relatedOrdersLimited,
       has_more_notes: (notes.data || []).length === 100 || searchLimited,
-      has_more_returns: (returns.data || []).length === 50, return_page: returnPage });
+      has_more_returns: returnResult.hasMore, return_page: returnPage });
   } catch (cause) {
     const message = sqlErrorMessage(cause, "退货记录加载失败");
     return NextResponse.json({ error: message }, { status: authErrorStatus(message) || 400 });
