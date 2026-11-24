@@ -40,18 +40,26 @@ export async function GET(request: NextRequest) {
     assertSupplierRoleAllowed(account.role);
     const supplierId = request.nextUrl.searchParams.get("supplier_id") || "";
     const noteId = request.nextUrl.searchParams.get("note_id") || "";
+    const returnId = request.nextUrl.searchParams.get("return_id") || "";
     const noteSearch = (request.nextUrl.searchParams.get("note_search") || "").trim();
     const noteFrom = request.nextUrl.searchParams.get("note_from") || "";
     const noteTo = request.nextUrl.searchParams.get("note_to") || "";
     const returnPage = Number(request.nextUrl.searchParams.get("return_page") || "1");
-    if (supplierId && !uuid.test(supplierId) || noteId && !uuid.test(noteId)) throw new Error("供应商或送货单参数无效");
+    if (supplierId && !uuid.test(supplierId) || noteId && !uuid.test(noteId) || returnId && !uuid.test(returnId)) throw new Error("供应商、送货单或退货记录参数无效");
     if (noteSearch.length > 80 || !Number.isSafeInteger(returnPage) || returnPage < 1 || returnPage > 10000) throw new Error("搜索或分页参数无效");
     if ((noteFrom && !date.test(noteFrom)) || (noteTo && !date.test(noteTo)) || (noteFrom && noteTo && noteFrom > noteTo)) throw new Error("送货日期范围无效");
     const admin = createAdminClient();
+    let resolvedSupplierId = supplierId;
+    if (returnId) {
+      const targetReturn = await admin.from("supplier_returns").select("id,supplier_id").eq("id", returnId).maybeSingle();
+      if (targetReturn.error) throw targetReturn.error;
+      if (!targetReturn.data || supplierId && supplierId !== targetReturn.data.supplier_id) throw new Error("退货记录不存在或不属于当前供应商");
+      resolvedSupplierId = targetReturn.data.supplier_id;
+    }
     const suppliers = await admin.from("suppliers")
       .select("id,system_code,is_active").order("system_code").limit(1000);
     if (suppliers.error) throw suppliers.error;
-    if (!supplierId) return NextResponse.json({ suppliers: suppliers.data || [], notes: [], returns: [], sources: [] });
+    if (!resolvedSupplierId) return NextResponse.json({ suppliers: suppliers.data || [], notes: [], returns: [], sources: [] });
     // Resolve the user-entered D reference through recorded receipt sources;
     // stock_orders.order_number is the system-generated PI identifier.
     let piNoteIds: string[] = [];
@@ -96,7 +104,7 @@ export async function GET(request: NextRequest) {
       }
     }
     let noteQuery = admin.from("supplier_delivery_notes").select("id,note_number,document_date,supplier_id")
-        .eq("supplier_id", supplierId).eq("number_pending", false).is("merged_into_id", null)
+        .eq("supplier_id", resolvedSupplierId).eq("number_pending", false).is("merged_into_id", null)
         .order("document_date", { ascending: false }).limit(100);
     if (noteFrom) noteQuery = noteQuery.gte("document_date", noteFrom);
     if (noteTo) noteQuery = noteQuery.lte("document_date", noteTo);
@@ -107,13 +115,41 @@ export async function GET(request: NextRequest) {
         ? noteQuery.or(`note_number.ilike.%${safeSearch}%,id.in.(${piNoteIds.join(",")})`)
         : noteQuery.ilike("note_number", `%${safeSearch}%`);
     }
+    let returnQuery = admin.from("supplier_returns").select("id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))")
+      .eq("supplier_id", resolvedSupplierId).order("recorded_at", { ascending: false })
+      .range((returnPage - 1) * 50, returnPage * 50 - 1);
+    if (returnId) returnQuery = admin.from("supplier_returns").select("id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))")
+      .eq("id", returnId).eq("supplier_id", resolvedSupplierId);
     const [notes, returns] = await Promise.all([
       noteQuery,
-      admin.from("supplier_returns").select("id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))")
-        .eq("supplier_id", supplierId).order("recorded_at", { ascending: false })
-        .range((returnPage - 1) * 50, returnPage * 50 - 1),
+      returnQuery,
     ]);
     if (notes.error || returns.error) throw notes.error || returns.error;
+    // A return line belongs to a specific PI/stock-order item. Enrich each
+    // line through that FK so the record never guesses a PI from product text
+    // or from another item on the same delivery note.
+    const returnRows = returns.data || [];
+    const returnItemIds = [...new Set(returnRows.flatMap((record) =>
+      (record.supplier_return_lines || []).map((line) => line.stock_order_item_id).filter(Boolean)))];
+    const returnItemOrders = new Map<string, string>();
+    for (let offset = 0; offset < returnItemIds.length; offset += 100) {
+      const items = await admin.from("stock_order_items").select("id,stock_order_id")
+        .in("id", returnItemIds.slice(offset, offset + 100));
+      if (items.error) throw items.error;
+      for (const item of items.data || []) if (item.stock_order_id) returnItemOrders.set(item.id, item.stock_order_id);
+    }
+    const returnOrderNumbers = await businessOrderNumbers(admin, [...new Set(returnItemOrders.values())]);
+    const returnsWithOrderNumbers = returnRows.map((record) => ({
+      ...record,
+      supplier_return_lines: (record.supplier_return_lines || []).map((line) => {
+        const orderId = line.stock_order_item_id ? returnItemOrders.get(line.stock_order_item_id) : null;
+        return { ...line, order_reference_number: orderId ? returnOrderNumbers.get(orderId) || null : null };
+      }),
+    })).map((record) => ({
+      ...record,
+      related_order_numbers: [...new Set(record.supplier_return_lines
+        .map((line) => line.order_reference_number).filter((number): number is string => Boolean(number)))].sort(),
+    }));
     // Show the D references beside every candidate note, not only after a
     // warehouse user selects it. Read the recorded allocation relationship;
     // never infer a PI from a similar delivery-note number.
@@ -151,7 +187,7 @@ export async function GET(request: NextRequest) {
     let relatedOrdersLimited = false;
     if (noteId) {
       const selectedNote = await admin.from("supplier_delivery_notes").select("id,note_number,document_date")
-        .eq("id", noteId).eq("supplier_id", supplierId).eq("number_pending", false)
+        .eq("id", noteId).eq("supplier_id", resolvedSupplierId).eq("number_pending", false)
         .is("merged_into_id", null).maybeSingle();
       if (selectedNote.error || !selectedNote.data) throw new Error("送货单不属于当前供应商");
       selectedNoteData = selectedNote.data;
@@ -176,7 +212,7 @@ export async function GET(request: NextRequest) {
       && hasPermission(account, "suppliers.returns.manage") && hasPermission(account, "stock.update")
       && hasPermission(account, "stock.procurement.edit")) {
       const result = await supabase.rpc("supplier_return_sources", {
-        p_supplier_id: supplierId, p_note_id: noteId,
+        p_supplier_id: resolvedSupplierId, p_note_id: noteId,
       });
       if (result.error) throw result.error;
       const rows = Array.isArray(result.data) ? result.data as Array<Record<string, unknown>> : [];
@@ -186,7 +222,8 @@ export async function GET(request: NextRequest) {
         order_reference_number: sourceOrderNumbers.get(String(row.stock_order_id || "")) || null }));
     }
     return NextResponse.json({ suppliers: suppliers.data || [], notes: notes.data || [], note_order_numbers: noteOrderNumbers,
-      returns: returns.data || [], sources, selected_note: selectedNoteData,
+      returns: returnsWithOrderNumbers, sources, selected_note: selectedNoteData,
+      ...(returnId ? { selected_return_id: returnId, selected_supplier_id: resolvedSupplierId } : {}),
       related_order_numbers: relatedOrderNumbers, related_orders_limited: relatedOrdersLimited,
       has_more_notes: (notes.data || []).length === 100 || searchLimited,
       has_more_returns: (returns.data || []).length === 50, return_page: returnPage });

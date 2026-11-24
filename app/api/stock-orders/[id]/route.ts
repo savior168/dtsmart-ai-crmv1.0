@@ -128,7 +128,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     let expenseCorrections: Array<{ id: string; shipment_id: string; expense_type: string; previous_cny: number; revised_cny: number; supplier_id: string | null; delivery_note_id: string | null; expense_item: string | null; description: string | null; reason: string; created_at: string }> = [];
     let shipments = null;
     let receipts: Array<{ id: string; stock_order_item_id: string; quantity: number; purchase_unit_price_cny: number; note_number: string; number_pending: boolean; document_date: string; supplier_code: string; correction_of: string | null; remaining_quantity: number }> = [];
-    let sourceChangeRequests: Array<{ id: string; status: string; quantity: number; destination_note_number: string; reason: string; requested_at: string }> = [];
+    let sourceChangeRequests: Array<{ id: string; status: string; quantity: number; destination_supplier_code: string; destination_note_number: string; reason: string; requested_at: string; stock_order_item_id: string | null }> = [];
     let deliveryNotes: Array<{ id: string; supplier_code: string; note_number: string; number_pending: boolean; updated_at: string; document_date: string; attachments: Array<{ id: string; filename: string; mime_type: string | null; size_bytes: number | null; created_at: string }> }> = [];
     let shipmentFeatureReady = false;
     if (!hideSupplierCode && hasPermission(account, "stock.update")) {
@@ -210,10 +210,26 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     }
     if (!hideSupplierCode && hasPermission(account, "stock.update") && canViewProcurement) {
       const changes = await createAdminClient().from("supplier_receipt_source_change_requests")
-        .select("id,status,quantity,destination_note_number,reason,requested_at")
+        .select("id,status,quantity,original_allocation_id,destination_supplier_id,destination_note_number,reason,requested_at")
         .eq("stock_order_id", id).order("requested_at", { ascending: false }).limit(30);
       if (changes.error) throw changes.error;
-      sourceChangeRequests = changes.data || [];
+      const changeSupplierIds = [...new Set((changes.data || []).map((change) => change.destination_supplier_id))];
+      const changeSuppliers = changeSupplierIds.length
+        ? await createAdminClient().from("suppliers").select("id,system_code").in("id", changeSupplierIds)
+        : { data: [], error: null };
+      if (changeSuppliers.error) throw changeSuppliers.error;
+      const changeSupplierCodes = new Map((changeSuppliers.data || []).map((supplier) => [supplier.id, supplier.system_code]));
+      const itemByAllocationId = new Map(receipts.map((receipt) => [receipt.id, receipt.stock_order_item_id]));
+      sourceChangeRequests = (changes.data || []).map((change) => ({
+        id: change.id,
+        status: change.status,
+        quantity: change.quantity,
+        destination_supplier_code: changeSupplierCodes.get(change.destination_supplier_id) || "供应商已停用",
+        destination_note_number: change.destination_note_number,
+        reason: change.reason,
+        requested_at: change.requested_at,
+        stock_order_item_id: itemByAllocationId.get(change.original_allocation_id) || null,
+      }));
     }
     const warehouseEditor = !hideSupplierCode && (hasPermission(account, "stock.update")
       || hasPermission(account, "stock.prepare") || hasPermission(account, "stock.submit"));

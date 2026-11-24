@@ -11,20 +11,23 @@ type Note = { id: string; note_number: string; document_date: string };
 type Source = { receipt_allocation_id: string; stock_order_item_id: string;
   line_number: number; order_reference_number: string | null; product_snapshot: Record<string, unknown>; purchase_unit_price_cny: number;
   original_quantity: number; available_quantity: number; shipped_quantity: number };
-type ReturnLine = { id: string; receipt_allocation_id: string; quantity: number; purchase_unit_price_cny: number; amount_cny: number;
+type ReturnLine = { id: string; receipt_allocation_id: string; stock_order_item_id: string | null; order_reference_number: string | null;
+  quantity: number; purchase_unit_price_cny: number; amount_cny: number;
   supplier_receipt_allocations?: { product_snapshot: Record<string, unknown> } | null };
 type ReturnRecord = { id: string; delivery_note_id: string; returned_on: string; reason: string;
   status: string; recorded_at: string; review_note: string | null; reversal_reason: string | null;
+  related_order_numbers: string[];
   supplier_delivery_notes?: { note_number: string } | null;
   supplier_return_lines: ReturnLine[] };
 type Data = { suppliers: Supplier[]; notes: Note[]; sources: Source[]; returns: ReturnRecord[];
   has_more_notes?: boolean; has_more_returns?: boolean; return_page?: number;
+  selected_return_id?: string; selected_supplier_id?: string;
   selected_note?: Note | null; related_order_numbers?: string[]; related_orders_limited?: boolean;
   note_order_numbers?: Record<string, string[]> };
 type Action = "REVIEW" | "CANCEL" | "REQUEST_REVERSAL" | "APPROVE_REVERSAL" | "FINALIZE_REVERSAL";
 type ActionDraft = { action: Action; record: ReturnRecord; approve?: boolean; note: string };
 type ReturnConfirmation = { payload: Record<string, unknown>; supplierCode: string; noteNumber: string;
-  lines: { name: string; quantity: number; amount: number }[]; total: number; replacing: boolean };
+  lines: { name: string; orderReferenceNumber: string | null; quantity: number; amount: number }[]; total: number; replacing: boolean };
 
 const currency = (amount: number) => `¥${Number(amount || 0).toFixed(2)}`;
 const statusText: Record<string, string> = {
@@ -50,6 +53,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const [noteTo, setNoteTo] = useState("");
   const [selectedDatePreset, setSelectedDatePreset] = useState("");
   const [returnPage, setReturnPage] = useState(1);
+  const [deepLinkedReturnId, setDeepLinkedReturnId] = useState("");
   const [data, setData] = useState<Data>({ suppliers: [], notes: [], sources: [], returns: [] });
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [returnedOn, setReturnedOn] = useState(todayLocal);
@@ -64,7 +68,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   const [error, setError] = useState("");
   const loadSequence = useRef(0);
 
-  const load = useCallback(async (supplier: string, note: string, search: string, from: string, to: string, page: number) => {
+  const load = useCallback(async (supplier: string, note: string, search: string, from: string, to: string, page: number, targetReturnId = "") => {
     const sequence = ++loadSequence.current;
     setLoading(true);
     try {
@@ -74,11 +78,16 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       if (search) query.set("note_search", search);
       if (from) query.set("note_from", from);
       if (to) query.set("note_to", to);
+      if (targetReturnId) query.set("return_id", targetReturnId);
       query.set("return_page", String(page));
       const response = await fetch(`/api/supplier-returns?${query}`, { cache: "no-store" });
       const body = await response.json() as Data & { error?: string };
       if (!response.ok) throw new Error(body.error || "退货数据加载失败");
-      if (sequence === loadSequence.current) { setData(body); setError(""); }
+      if (sequence === loadSequence.current) {
+        setData(body);
+        if (targetReturnId && body.selected_supplier_id && supplier !== body.selected_supplier_id) setSupplierId(body.selected_supplier_id);
+        setError("");
+      }
     } catch (cause) {
       if (sequence === loadSequence.current) setError(cause instanceof Error ? cause.message : "退货数据加载失败");
     } finally {
@@ -89,7 +98,11 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
     const timer = window.setTimeout(() => setNoteSearch(noteSearchDraft.trim()), 300);
     return () => window.clearTimeout(timer);
   }, [noteSearchDraft]);
-  useEffect(() => { void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage); }, [load, supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage]);
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get("return_id") || "";
+    if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(target)) setDeepLinkedReturnId(target);
+  }, []);
+  useEffect(() => { void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId); }, [load, supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId]);
 
   const selected = useMemo(() => data.sources.flatMap((source) => {
     const quantity = Number(quantities[source.receipt_allocation_id] || 0);
@@ -125,7 +138,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       if (body.action === "RECORD" || body.action === "REPLACE") {
         setQuantities({}); setReason(""); setRequestId(crypto.randomUUID()); setReplacementOldId(""); setReplacementRestored({});
       }
-      await load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage);
+      await load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "退货操作失败");
     } finally {
@@ -149,6 +162,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       supplierCode: data.suppliers.find((supplier) => supplier.id === supplierId)?.system_code || supplierId,
       noteNumber: data.notes.find((note) => note.id === noteId)?.note_number || noteId,
       lines: selected.map(({ source, quantity }) => ({ name: `第 ${source.line_number} 项 · ${productName(source.product_snapshot)}`,
+        orderReferenceNumber: source.order_reference_number,
         quantity, amount: quantity * Number(source.purchase_unit_price_cny) })),
       total, replacing: Boolean(replacementOldId) });
   }
@@ -158,7 +172,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       <p className="mt-1 text-slate-500">仓库按原送货单登记实际退回的产品；财务核实供应商扣款后，才更新应付款。原回货和付款记录不删除。</p></div>
     <section className="rounded-xl border bg-white p-4 shadow-sm">
       <div className="grid items-end gap-3 lg:grid-cols-[minmax(180px,1fr)_auto_minmax(240px,1.4fr)]">
-        <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setReturnPage(1); setData((current) => ({ ...current, notes: [], sources: [], returns: [], selected_note: null })); }}
+        <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setDeepLinkedReturnId(""); setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setReturnPage(1); setData((current) => ({ ...current, notes: [], sources: [], returns: [], selected_note: null })); }}
           forceSearch aria-label="选择退货供应商" className="mt-1 h-10 w-full rounded-lg border px-3">
           <option value="">请选择供应商</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code}{supplier.is_active ? "" : " · 已停用"}</option>)}
         </AppSelect></label>
@@ -220,15 +234,16 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
           className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40">{busy ? "登记中…" : replacementOldId ? "原子更正并留痕" : "确认实物退货并留痕"}</button></div>
     </form> : null}
     <section className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><h2 className="font-semibold">退货记录</h2>
-      <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage)} className="text-blue-700">刷新</button></div>
-      <div className="mt-3 space-y-2">{!loading && data.returns.map((record) => <div key={record.id} className="rounded-lg border p-3">
-        <div className="flex flex-wrap justify-between gap-2"><div><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
+      <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId)} className="text-blue-700">刷新</button></div>
+      <div className="mt-3 space-y-2">{!loading && data.returns.map((record) => <div key={record.id} className={`rounded-lg border p-3 ${record.id === deepLinkedReturnId ? "border-blue-300 bg-blue-50/40 ring-1 ring-blue-200" : ""}`}>
+        <div className="flex flex-wrap justify-between gap-2"><div><span className="text-slate-500">原送货单：</span><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
           <span className="ml-2 text-slate-500">{record.returned_on}</span><span className="ml-2 rounded bg-slate-100 px-2 py-0.5">{statusText[record.status] || record.status}</span></div>
           <strong>{currency(record.supplier_return_lines.reduce((sum, line) => sum + Number(line.amount_cny), 0))}</strong></div>
+        <p className="mt-1 text-blue-800">关联 PI：{record.related_order_numbers.length ? record.related_order_numbers.join("、") : "未关联"}</p>
         <p className="mt-1 text-slate-600">{record.reason} · {record.supplier_return_lines.reduce((sum, line) => sum + line.quantity, 0)} 件／{record.supplier_return_lines.length} 来源</p>
         <details className="mt-2"><summary className="cursor-pointer text-blue-700">查看退货产品与金额</summary>
           <div className="mt-2 space-y-1">{record.supplier_return_lines.map((line) => <div key={line.id} className="flex justify-between gap-3 rounded bg-slate-50 px-2 py-1">
-            <span>{productName(line.supplier_receipt_allocations?.product_snapshot || {})} · {line.quantity} 件 × {currency(line.purchase_unit_price_cny)}</span>
+            <span>{productName(line.supplier_receipt_allocations?.product_snapshot || {})} · {line.quantity} 件 × {currency(line.purchase_unit_price_cny)}<span className="ml-2 text-slate-500">关联 PI：{line.order_reference_number || "未关联"}</span></span>
             <span className="tabular-nums">{currency(line.amount_cny)}</span></div>)}</div></details>
         {record.review_note ? <p className="mt-1 text-amber-800">财务意见：{record.review_note}</p> : null}
         {record.reversal_reason ? <p className="mt-1 text-slate-500">冲正原因：{record.reversal_reason}</p> : null}
@@ -261,7 +276,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       onClose={() => { if (!busy) setReturnConfirmation(null); }}>
       {returnConfirmation ? <div className="space-y-3 text-sm">
         <p className="rounded-lg bg-slate-50 p-3">供应商 <strong>{returnConfirmation.supplierCode}</strong> · 原送货单 <strong>{returnConfirmation.noteNumber}</strong> · 退货日期 {returnedOn}</p>
-        <div className="max-h-52 space-y-1 overflow-y-auto">{returnConfirmation.lines.map((line, index) => <div key={index} className="flex justify-between gap-3 border-b py-1"><span>{line.name} · {line.quantity} 件</span><span className="whitespace-nowrap">{currency(line.amount)}</span></div>)}</div>
+        <div className="max-h-52 space-y-1 overflow-y-auto">{returnConfirmation.lines.map((line, index) => <div key={index} className="flex justify-between gap-3 border-b py-1"><span>{line.name} · {line.quantity} 件 · 关联 PI：{line.orderReferenceNumber || "未关联"}</span><span className="whitespace-nowrap">{currency(line.amount)}</span></div>)}</div>
         <p className="text-right">合计 <strong>{currency(returnConfirmation.total)}</strong>（待财务核实）</p>
         {error ? <p role="alert" className="rounded-lg bg-rose-50 p-2 text-rose-700">{error}</p> : null}
         {returnConfirmation.replacing ? <p className="rounded-lg bg-amber-50 p-2 text-amber-900">新记录成功时才撤回原记录；若提交失败，原记录保持不变。</p> : null}
