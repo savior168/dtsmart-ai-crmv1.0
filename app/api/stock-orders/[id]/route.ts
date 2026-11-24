@@ -127,7 +127,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     let expenseEntryCorrections: Array<{ id: string; entry_id: string; previous_cny: number; revised_cny: number; supplier_id: string | null; delivery_note_id: string | null; expense_item: string | null; description: string | null; reason: string; created_at: string }> = [];
     let expenseCorrections: Array<{ id: string; shipment_id: string; expense_type: string; previous_cny: number; revised_cny: number; supplier_id: string | null; delivery_note_id: string | null; expense_item: string | null; description: string | null; reason: string; created_at: string }> = [];
     let shipments = null;
-    let receipts: Array<{ id: string; stock_order_item_id: string; quantity: number; purchase_unit_price_cny: number; note_number: string; number_pending: boolean; document_date: string; supplier_code: string; correction_of: string | null; remaining_quantity: number }> = [];
+    let receipts: Array<{ id: string; stock_order_item_id: string; quantity: number; purchase_unit_price_cny: number; warehouse_actual_unit_cost_cny: number | null; note_number: string; number_pending: boolean; document_date: string; supplier_code: string; correction_of: string | null; remaining_quantity: number }> = [];
     let sourceChangeRequests: Array<{ id: string; status: string; quantity: number; destination_supplier_code: string; destination_note_number: string; reason: string; requested_at: string; stock_order_item_id: string | null }> = [];
     let deliveryNotes: Array<{ id: string; supplier_code: string; note_number: string; number_pending: boolean; updated_at: string; document_date: string; attachments: Array<{ id: string; filename: string; mime_type: string | null; size_bytes: number | null; created_at: string }> }> = [];
     let shipmentFeatureReady = false;
@@ -158,7 +158,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     if ((canViewProcurement || canViewDocuments) && visibleItems.length) {
       const admin = createAdminClient();
       const allocations = await admin.from("supplier_receipt_allocations")
-        .select("id,stock_order_item_id,delivery_note_id,quantity,purchase_unit_price_cny,correction_of,return_reversal_of")
+        .select("id,stock_order_item_id,delivery_note_id,quantity,purchase_unit_price_cny,warehouse_actual_unit_cost_cny,correction_of,return_reversal_of")
         .in("stock_order_item_id", visibleItems.map((item) => item.id))
         .order("recorded_at", { ascending: false });
       if (allocations.error && !["42P01", "PGRST205"].includes(allocations.error.code || "")) throw allocations.error;
@@ -196,6 +196,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
         const note = notesById.get(row.delivery_note_id);
         return { id: row.id, stock_order_item_id: row.stock_order_item_id,
           quantity: row.quantity, purchase_unit_price_cny: row.purchase_unit_price_cny,
+          warehouse_actual_unit_cost_cny: row.warehouse_actual_unit_cost_cny,
           correction_of: row.correction_of,
           remaining_quantity: row.correction_of ? 0 : row.quantity - (reversedById.get(row.id) || 0),
           note_number: !canViewDocuments ? "无权查看" : note?.number_pending ? "待补送货单号" : note?.note_number || "", number_pending: canViewDocuments && Boolean(note?.number_pending), document_date: note?.document_date || "",
@@ -210,7 +211,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     }
     if (!hideSupplierCode && hasPermission(account, "stock.update") && canViewProcurement) {
       const changes = await createAdminClient().from("supplier_receipt_source_change_requests")
-        .select("id,status,quantity,original_allocation_id,destination_supplier_id,destination_note_number,reason,requested_at")
+        .select("id,status,quantity,original_allocation_id,destination_supplier_id,destination_note_number,destination_purchase_unit_price_cny,destination_latest_cost_cny,reason,requested_at")
         .eq("stock_order_id", id).order("requested_at", { ascending: false }).limit(30);
       if (changes.error) throw changes.error;
       const changeSupplierIds = [...new Set((changes.data || []).map((change) => change.destination_supplier_id))];
@@ -226,6 +227,8 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
         quantity: change.quantity,
         destination_supplier_code: changeSupplierCodes.get(change.destination_supplier_id) || "供应商已停用",
         destination_note_number: change.destination_note_number,
+        destination_purchase_unit_price_cny: change.destination_purchase_unit_price_cny,
+        destination_latest_cost_cny: change.destination_latest_cost_cny,
         reason: change.reason,
         requested_at: change.requested_at,
         stock_order_item_id: itemByAllocationId.get(change.original_allocation_id) || null,

@@ -24,6 +24,7 @@ import { STOCK_ITEM_PROGRESS, stockItemProgress, stockItemProgressKey, stockProg
 import { matchActiveSupplierCode } from "@/lib/suppliers/match-code";
 import { SupplierDeliveryNoteFiles, type SupplierDeliveryNoteView } from "@/components/supplier-delivery-note-files";
 import { AppSelect } from "@/components/ui/app-select";
+import { summarizeReceiptSources } from "@/lib/stock-receipt-source-summary";
 type Item = {
   id: string;
   line_number: number;
@@ -110,6 +111,7 @@ const supplierCodeSearchOptions = (suppliers: SupplierOption[]) => <>
 </>;
 type Receipt = { id: string; stock_order_item_id: string; supplier_code: string; note_number: string;
   number_pending: boolean; document_date: string; quantity: number; purchase_unit_price_cny: number;
+  warehouse_actual_unit_cost_cny: number | null;
   correction_of: string | null; remaining_quantity: number };
 type Payload = {
   order: {
@@ -143,7 +145,7 @@ type Payload = {
   items: Item[];
   cancelled_items?: Item[];
   receipts?: Receipt[];
-  source_change_requests?: Array<{ id: string; status: "PENDING" | "APPLIED" | "REJECTED"; quantity: number; destination_supplier_code: string; destination_note_number: string; reason: string; requested_at: string; stock_order_item_id: string | null }>;
+  source_change_requests?: Array<{ id: string; status: "PENDING" | "APPLIED" | "REJECTED"; quantity: number; destination_supplier_code: string; destination_note_number: string; destination_purchase_unit_price_cny: number | null; destination_latest_cost_cny: number | null; reason: string; requested_at: string; stock_order_item_id: string | null }>;
   delivery_notes?: SupplierDeliveryNoteView[];
   events: Event[];
   amendments: WarehousePiChange[];
@@ -219,8 +221,10 @@ export function StockOrderDetailView({ id }: { id: string }) {
   const [batchReceiptSourceDraft, setBatchReceiptSourceDraft] = useState<BatchReceiptSourceDraft>({ supplierId: "", supplierCode: "", noteNumber: "", documentDate: new Date().toLocaleDateString("en-CA") });
   const [reverseDraft, setReverseDraft] = useState<{ receipt: Receipt; quantity: string; reason: string } | null>(null);
   const [receiptPriceDraft, setReceiptPriceDraft] = useState<{ receipt: Receipt; price: string; reason: string } | null>(null);
+  const [receiptLatestCostDraft, setReceiptLatestCostDraft] = useState<{ receipt: Receipt; price: string; reason: string } | null>(null);
   const [sourceCorrection, setSourceCorrection] = useState<{ receipt: Receipt; quantity: string; supplierId: string;
-    supplierCode: string; noteNumber: string; documentDate: string; reason: string; requestId: string } | null>(null);
+    supplierCode: string; noteNumber: string; documentDate: string; destinationPurchasePrice: string;
+    destinationLatestCost: string; reason: string; requestId: string } | null>(null);
   const [sourceChangeNotice, setSourceChangeNotice] = useState("");
   const [receiptFocusItemId, setReceiptFocusItemId] = useState<string | null>(null);
   const [supplierOptions, setSupplierOptions] = useState<SupplierOption[]>([]);
@@ -1000,7 +1004,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                       "产品描述",
                       "中文质量/描述（仓库）",
                       "销售成本价（CNY/件）",
-                      "最新成本价（CNY/件）",
+                      "PI行参考成本（CNY/件）",
                       ...(canViewProcurement ? ["采购价（CNY/件）", "成本差价（CNY/件）"] : []),
                       "数量",
                       canViewProcurement ? "回货来源（供应商 · 送货单）" : data.can_view_supplier_code ? "供应商编码" : "回货进度",
@@ -1068,22 +1072,14 @@ export function StockOrderDetailView({ id }: { id: string }) {
                       <td className="px-2 py-2">{item.quantity}</td>
                       <td className="px-2 py-2">
                         {!canViewProcurement ? (item.warehouse_supplier_code || `${item.received_quantity} / ${item.quantity} 件`) : (() => {
-                          const sources = new Map<string, { label: string; quantity: number }>();
-                          for (const receipt of data.receipts || []) {
-                            if (receipt.stock_order_item_id !== item.id) continue;
-                            const key = `${receipt.supplier_code}\u0000${receipt.note_number}`;
-                            const previous = sources.get(key);
-                            sources.set(key, { label: `${receipt.supplier_code} · ${receipt.note_number}`,
-                              quantity: (previous?.quantity || 0) + receipt.quantity });
-                          }
-                          const activeSources = [...sources.values()].filter((source) => source.quantity > 0);
+                          const activeSources = summarizeReceiptSources(data.receipts || [], item.id);
                           const pendingSources = (data.source_change_requests || []).filter((change) =>
                             change.status === "PENDING" && change.stock_order_item_id === item.id);
                           return <div className="max-h-28 space-y-1 overflow-y-auto text-xs" title={[
-                            ...activeSources.map((source) => `${source.label} · ${source.quantity} 件`),
+                            ...activeSources.map((source) => `${source.supplier_code} · ${source.note_number} · ${source.quantity} 件`),
                             ...pendingSources.map((change) => `待财务核对：${change.quantity} 件转至 ${change.destination_supplier_code} · ${change.destination_note_number}`),
                           ].join("\n")}>
-                            {activeSources.map((source) => <div key={source.label} className="break-all">{source.label} · {source.quantity} 件</div>)}
+                            {activeSources.map((source) => <div key={`${source.supplier_code}\u0000${source.note_number}`} className="break-all">{source.supplier_code} · {source.note_number} · {source.quantity} 件</div>)}
                             {pendingSources.map((change) => <div key={change.id} className="break-words rounded bg-amber-50 px-1.5 py-1 text-amber-800">
                               待财务核对：{change.quantity} 件转至 {change.destination_supplier_code} · {change.destination_note_number}（原来源暂有效）
                               <Link href="/supplier-reconciliation#supplier-source-change-review" className="ml-1 font-medium underline">打开财务审核入口 ↗</Link>
@@ -1135,7 +1131,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                 </tbody>
               </table>
             </div>
-            <AppDialog open={actualCostDraft !== null} title="核实最新成本价" description="默认沿用 PI 销售成本价；仓库核实新报价后修改。这里不是送货单真实采购价，修改会同步显示在有权限的 PI 详情并保留审计记录。" onClose={() => { if (!busy) { setActualCostDraft(null); setError(""); } }}>
+            <AppDialog open={actualCostDraft !== null} title="修改 PI 行参考成本" description="这是整条 PI 产品行的参考成本，不代表任何单一供应商或送货单的实际成本。各回货来源的最新成本和采购价请在下方送货单来源记录中分别维护。" onClose={() => { if (!busy) { setActualCostDraft(null); setError(""); } }}>
               {actualCostDraft ? <form className="space-y-3 text-sm" onSubmit={async (event) => {
                 event.preventDefault();
                 const value = parseProcurementCost(actualCostDraft.value);
@@ -1148,7 +1144,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                 if (saved) setActualCostDraft(null);
               }}>
                 <p>第 {actualCostDraft.item.line_number} 项 · 销售成本价 {actualCostDraft.item.estimated_unit_cost_cny == null ? "未留存" : `¥${Number(actualCostDraft.item.estimated_unit_cost_cny).toFixed(2)}`}</p>
-                <label className="block">最新成本价（CNY/件）<input inputMode="decimal" value={actualCostDraft.value} onChange={(event) => setActualCostDraft((current) => current ? { ...current, value: event.target.value } : null)} className="mt-1 block h-10 w-full rounded border px-3" required /></label>
+                <label className="block">PI 行参考成本（CNY/件）<input inputMode="decimal" value={actualCostDraft.value} onChange={(event) => setActualCostDraft((current) => current ? { ...current, value: event.target.value } : null)} className="mt-1 block h-10 w-full rounded border px-3" required /></label>
                 <label className="block">修改原因<input value={actualCostDraft.reason} onChange={(event) => setActualCostDraft((current) => current ? { ...current, reason: event.target.value } : null)} maxLength={500} minLength={2} className="mt-1 block h-10 w-full rounded border px-3" required /></label>
                 {error ? <p role="alert" className="text-rose-700">{error}</p> : null}
                 <div className="flex justify-end gap-2"><button type="button" onClick={() => setActualCostDraft(null)} className="rounded border px-3 py-2">取消</button><button type="submit" disabled={busy} className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-50">确认修改</button></div>
@@ -1159,6 +1155,8 @@ export function StockOrderDetailView({ id }: { id: string }) {
               if (!item) return null;
               const canRevertStart = item.preparation_status === "PREPARING" && item.received_quantity === 0
                 && item.prepared_quantity === 0 && item.shipped_quantity === 0;
+              const currentReceiptSources = summarizeReceiptSources(data.receipts || [], item.id);
+              const sourceQuantityTotal = currentReceiptSources.reduce((sum, source) => sum + source.quantity, 0);
               const progressChanged = correction.revertStart || Number(correction.prepared) !== item.prepared_quantity;
               return <AppDialog open title={`更正第 ${item.line_number} 项理货进度`} description={`${item.model || item.item_name} · 更正只追加审计流水，不删除原记录。`} width="max-w-3xl" onClose={() => { if (!busy) { setCorrection(null); setError(""); } }}>
                 <div className="space-y-3 text-sm" aria-label="更正单项实物进度">
@@ -1170,7 +1168,14 @@ export function StockOrderDetailView({ id }: { id: string }) {
                   <div className="grid gap-3 sm:grid-cols-3">
                     <label className="min-w-0">累计已回货 <span className="text-xs text-slate-500">（送货单汇总，只读）</span><input readOnly value={correction.received} className="mt-1 h-10 w-full rounded border bg-slate-100 px-3"/></label>
                     <label className="min-w-0">累计已完成理货 <span className="text-xs text-emerald-700">（可更正）</span><input type="number" min={item.shipped_quantity} max={item.received_quantity} step={1} value={correction.prepared} onChange={(event) => setCorrection((current) => current ? { ...current, prepared: event.target.value } : current)} className="mt-1 h-10 w-full rounded border bg-white px-3"/></label>
-                    <label className="min-w-0">供应商代码 <span className="text-xs text-slate-500">（送货单记录，只读）</span><input readOnly value={correction.supplierCode} className="mt-1 h-10 w-full rounded border bg-slate-100 px-3"/></label>
+                    <div className="min-w-0" aria-label="当前回货来源（按送货单汇总，只读）">
+                      <span>当前回货来源 <span className="text-xs text-slate-500">（按送货单汇总，只读）</span></span>
+                      {currentReceiptSources.length ? <div className="mt-1 min-h-10 rounded border bg-slate-50 px-3 py-2 text-xs leading-5">
+                        {currentReceiptSources.map((source) => <div key={`${source.supplier_code}\u0000${source.note_number}`}>{source.supplier_code} · {source.note_number}：{source.quantity} 件</div>)}
+                        <div className="mt-1 border-t border-slate-200 pt-1 font-medium">来源合计 {sourceQuantityTotal} 件 · 系统累计回货 {item.received_quantity} 件 · 已理货 {item.prepared_quantity} 件</div>
+                        {sourceQuantityTotal !== item.received_quantity ? <div role="status" className="mt-1 text-amber-800">来源流水合计与累计回货数不一致，请先前往回货记录核对；此处仅更正理货数量。</div> : null}
+                      </div> : <div className="mt-1 rounded border bg-slate-50 px-3 py-2 text-xs text-slate-600">暂无可汇总的送货单来源明细{item.warehouse_supplier_code ? `；历史默认供应商编码 ${item.warehouse_supplier_code} 不代表当前全部来源` : ""}</div>}
+                    </div>
                   </div>
                   {canRevertStart ? <label className="flex items-center gap-2 text-amber-950"><input type="checkbox" checked={correction.revertStart} onChange={(event) => setCorrection((current) => current ? { ...current, revertStart: event.target.checked } : current)}/>撤回误点的“开始采购”，恢复为“待采购”（仅限尚无实物进度）</label> : null}
                   <label className="block">更正原因（必填）<textarea maxLength={1000} value={correction.reason} onChange={(event) => setCorrection((current) => current ? { ...current, reason: event.target.value } : current)} placeholder="例如：录入错误，实物已重新核对，累计理货数应为12件" className="mt-1 min-h-20 w-full rounded border bg-white px-3 py-2"/></label>
@@ -1203,10 +1208,10 @@ export function StockOrderDetailView({ id }: { id: string }) {
             <p className="mt-1 text-xs text-slate-500">未理货数量可冲正；已理货或交货代的数量不可直接减少，来源录错可更正。涉及付款或已核对单据时，由财务审核。</p>
             {sourceChangeNotice ? <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{sourceChangeNotice}</p> : null}
             {data.source_change_requests?.length ? <div className="mt-2 rounded-lg border border-amber-100 bg-amber-50/50 p-2 text-xs"><strong>回货来源更正申请</strong>{data.source_change_requests.map((change) => <p id={`source-change-request-${change.id}`} key={change.id} className="mt-1 scroll-mt-24">
-              {new Date(change.requested_at).toLocaleString("zh-CN")} · 第 {items.find((item) => item.id === change.stock_order_item_id)?.line_number || "—"} 项 · {change.quantity} 件：转至 {change.destination_supplier_code} · {change.destination_note_number} · {change.status === "PENDING" ? "待财务核对，原来源和原账款暂未变" : change.status === "APPLIED" ? "财务已核准，来源已转移并留痕" : "财务已驳回，请核对后重填"}
+              {new Date(change.requested_at).toLocaleString("zh-CN")} · 第 {items.find((item) => item.id === change.stock_order_item_id)?.line_number || "—"} 项 · {change.quantity} 件：转至 {change.destination_supplier_code} · {change.destination_note_number} · 采购价 CNY {change.destination_purchase_unit_price_cny == null ? "待补" : Number(change.destination_purchase_unit_price_cny).toFixed(2)} / 最新成本 CNY {change.destination_latest_cost_cny == null ? "待补" : Number(change.destination_latest_cost_cny).toFixed(2)} · {change.status === "PENDING" ? "待财务核对，原来源和原账款暂未变" : change.status === "APPLIED" ? "财务已核准，来源已转移并留痕" : "财务已驳回，请核对后重填"}
             </p>)}</div> : null}
-            <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[860px] text-left text-xs">
-              <thead><tr className="border-b text-slate-500"><th className="py-2">产品行</th><th>供应商代码</th><th>送货单号</th><th>送货日期</th><th>本次回货</th><th>采购单价</th><th>金额</th><th>操作</th></tr></thead>
+            <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[980px] text-left text-xs">
+              <thead><tr className="border-b text-slate-500"><th className="py-2">产品行</th><th>供应商代码</th><th>送货单号</th><th>送货日期</th><th>本次回货</th><th>最新成本价</th><th>采购单价</th><th>金额</th><th>操作</th></tr></thead>
               <tbody>{data.receipts.map((receipt) => {
                 const item = items.find((row) => row.id === receipt.stock_order_item_id);
                 const reversible = Math.min(receipt.remaining_quantity,
@@ -1214,31 +1219,38 @@ export function StockOrderDetailView({ id }: { id: string }) {
                 return <tr key={receipt.id} className={`border-b last:border-0 ${receiptFocusItemId === receipt.stock_order_item_id ? "bg-blue-50" : ""} ${receipt.correction_of ? "text-rose-700" : ""}`}>
                   <td className="py-2">第 {item?.line_number || "—"} 项</td><td>{receipt.supplier_code}</td><td>{receipt.note_number}</td>
                   <td>{receipt.document_date}</td><td>{receipt.quantity}{receipt.correction_of ? "（冲正）" : ""}</td>
-                  <td>¥{Number(receipt.purchase_unit_price_cny).toFixed(2)}</td><td>¥{(receipt.quantity * Number(receipt.purchase_unit_price_cny)).toFixed(2)}</td>
+                  <td>{receipt.warehouse_actual_unit_cost_cny == null ? <span className="text-slate-400">未录入</span> : `CNY ${Number(receipt.warehouse_actual_unit_cost_cny).toFixed(2)}`}</td>
+                  <td>CNY {Number(receipt.purchase_unit_price_cny).toFixed(2)}</td><td>CNY {(receipt.quantity * Number(receipt.purchase_unit_price_cny)).toFixed(2)}</td>
                   <td>{data.can_edit_procurement && !receipt.correction_of && receipt.remaining_quantity > 0 ? <div className="flex flex-wrap gap-2">
+                    {item?.can_edit_actual_cost ? <button type="button" disabled={busy} onClick={() => { setError(""); setReceiptLatestCostDraft({ receipt, price: receipt.warehouse_actual_unit_cost_cny == null ? "" : Number(receipt.warehouse_actual_unit_cost_cny).toFixed(2), reason: "" }); }} className="whitespace-nowrap text-violet-700 hover:underline disabled:opacity-40" title="更正该产品行、供应商和送货单对应的最新成本价">更正最新成本</button> : null}
                     <button type="button" disabled={busy} onClick={() => { setError(""); setReceiptPriceDraft({ receipt, price: Number(receipt.purchase_unit_price_cny).toFixed(2), reason: "" }); }} className="whitespace-nowrap text-blue-700 hover:underline disabled:opacity-40" title="更正该回货记录的采购单价">更正单价</button>
-                    {(item?.prepared_quantity || 0) > 0 ? <button type="button" disabled={busy || hasUnsavedQuantity} onClick={async () => { setError(""); setSourceChangeNotice(""); setSourceCorrection({ receipt, quantity: String(receipt.remaining_quantity), supplierId: "", supplierCode: "", noteNumber: "", documentDate: receipt.document_date, reason: "", requestId: crypto.randomUUID() }); try { setSupplierOptions(await loadActiveSuppliers()); } catch { setError("供应商列表加载失败，请稍后重试"); } }} className="whitespace-nowrap text-amber-700 hover:underline disabled:opacity-40" title="更正供应商或送货单，不改变实物数量">更正来源</button> : null}
+                    {(item?.prepared_quantity || 0) > 0 ? <button type="button" disabled={busy || hasUnsavedQuantity} onClick={async () => { setError(""); setSourceChangeNotice(""); setSourceCorrection({ receipt, quantity: String(receipt.remaining_quantity), supplierId: "", supplierCode: "", noteNumber: "", documentDate: receipt.document_date, destinationPurchasePrice: "", destinationLatestCost: "", reason: "", requestId: crypto.randomUUID() }); try { setSupplierOptions(await loadActiveSuppliers()); } catch { setError("供应商列表加载失败，请稍后重试"); } }} className="whitespace-nowrap text-amber-700 hover:underline disabled:opacity-40" title="更正供应商或送货单，不改变实物数量">更正来源</button> : null}
                     {reversible > 0 ? <button type="button" disabled={busy || hasUnsavedQuantity} onClick={() => { setError(""); setReverseDraft({ receipt, quantity: String(reversible), reason: "" }); }} className="whitespace-nowrap text-rose-700 hover:underline disabled:opacity-40" title={`最多可冲正 ${reversible} 件未理货回货`}>冲正 {reversible} 件</button> : null}
                   </div> : "—"}</td>
                 </tr>;
               })}</tbody></table></div>
-          <AppDialog open={sourceCorrection !== null} title="改正已理货／交货代回货来源" description="将录错来源的指定数量转至正确供应商送货单，累计回货、理货和交货代数量不变；新来源暂沿用原采购价。请核对采购价并补传纸单。涉及付款、包装费或人工纸单核对的单据，提交后由财务审核，原付款流水不变。" onClose={() => { if (!busy) { setSourceCorrection(null); setError(""); } }}>
+          <AppDialog open={sourceCorrection !== null} title="改正已理货／交货代回货来源" description="将录错来源的指定数量转至正确供应商送货单，累计回货、理货和交货代数量不变。目标采购价与最新成本价必须按新供应商、送货单实际填写，不沿用原来源价格。已发生付款、付款分配、包装／送货费用或现金实付的单据转交财务复核，原流水不变；仅核对纸单不会锁住更正，更正后原纸单核对状态将失效并需重新核对。" onClose={() => { if (!busy) { setSourceCorrection(null); setError(""); } }}>
             {sourceCorrection ? <form className="space-y-3 text-sm" onSubmit={async (event) => {
               event.preventDefault();
               const quantity = Number(sourceCorrection.quantity);
+              const destinationPurchasePrice = parseProcurementCost(sourceCorrection.destinationPurchasePrice);
+              const destinationLatestCost = parseProcurementCost(sourceCorrection.destinationLatestCost);
               if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > sourceCorrection.receipt.remaining_quantity
                 || !sourceCorrection.supplierId || !sourceCorrection.noteNumber.trim() || !sourceCorrection.documentDate
-                || sourceCorrection.reason.trim().length < 2) { setError("请核对数量、正确来源及至少2字更正原因"); return; }
+                || destinationPurchasePrice === null || destinationLatestCost === null
+                || sourceCorrection.reason.trim().length < 2) { setError("请核对数量、目标供应商/送货单、采购价、最新成本价及至少2字更正原因"); return; }
               const saved = await request(`/api/stock-orders/${id}/receipts/source-correction`, "POST", {
                 allocation_id: sourceCorrection.receipt.id, quantity, supplier_id: sourceCorrection.supplierId,
                 note_number: sourceCorrection.noteNumber.trim(), document_date: sourceCorrection.documentDate,
                 expected_updated_at: orderVersion.current, reason: sourceCorrection.reason.trim(),
                 request_id: sourceCorrection.requestId,
+                destination_purchase_unit_price_cny: destinationPurchasePrice,
+                destination_latest_cost_cny: destinationLatestCost,
               });
               if (saved) {
                 setSourceChangeNotice(saved.pending_finance
-                  ? "已提交财务核对申请；原回货来源、付款和应付金额暂未变化。财务确认后会自动留痕更正。"
-                  : "回货来源已更正，请核对新送货单采购价与纸单凭证。");
+                  ? "已提交财务核对申请；原来源、付款和应付暂未变化，财务可核对目标来源价格后批准。"
+                  : "回货来源及目标来源价格已留痕更正，请核对新送货单纸单凭证。");
                 setSourceCorrection(null);
               }
             }}>
@@ -1247,12 +1259,33 @@ export function StockOrderDetailView({ id }: { id: string }) {
               <label className="block">正确供应商代码<AppSelect required forceSearch allowCustomValue searchMaxLength={40} placeholderValue="" value={sourceCorrection.supplierCode} onChange={(event) => { const supplier = resolveSupplierInput(supplierOptions, event.target.value); setSourceCorrection((current) => current && { ...current, supplierCode: supplier?.system_code || event.target.value.toUpperCase(), supplierId: supplier?.id || "" }); }} className="mt-1 h-10 w-full">{supplierCodeSearchOptions(supplierOptions)}</AppSelect></label>
               <label className="block">正确送货单号<input required maxLength={100} value={sourceCorrection.noteNumber} onChange={(event) => setSourceCorrection((current) => current && { ...current, noteNumber: event.target.value })} className="mt-1 h-10 w-full rounded-lg border px-3"/></label>
               <label className="block">送货日期<input required type="date" value={sourceCorrection.documentDate} onChange={(event) => setSourceCorrection((current) => current && { ...current, documentDate: event.target.value })} className="mt-1 h-10 w-full rounded-lg border px-3"/></label>
+              <div className="grid gap-3 sm:grid-cols-2"><label className="block">目标来源采购价（CNY/件）<input required inputMode="decimal" placeholder="按新供应商纸单填写" value={sourceCorrection.destinationPurchasePrice} onChange={(event) => setSourceCorrection((current) => current && { ...current, destinationPurchasePrice: event.target.value })} className="mt-1 h-10 w-full rounded-lg border px-3"/></label><label className="block">目标来源最新成本价（CNY/件）<input required inputMode="decimal" placeholder="按新供应商成本填写" value={sourceCorrection.destinationLatestCost} onChange={(event) => setSourceCorrection((current) => current && { ...current, destinationLatestCost: event.target.value })} className="mt-1 h-10 w-full rounded-lg border px-3"/></label></div>
               <label className="block">更正原因（必填）<textarea required minLength={2} maxLength={500} value={sourceCorrection.reason} onChange={(event) => setSourceCorrection((current) => current && { ...current, reason: event.target.value })} className="mt-1 min-h-20 w-full rounded-lg border px-3 py-2"/></label>
               {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p> : null}
               <div className="flex justify-end gap-2 border-t pt-3"><button type="button" disabled={busy} onClick={() => setSourceCorrection(null)} className="rounded-lg border px-4 py-2">取消</button><button type="submit" disabled={busy || !sourceCorrection.supplierId} className="rounded-lg bg-amber-700 px-4 py-2 text-white disabled:opacity-40">确认留痕更正</button></div>
             </form> : null}
           </AppDialog>
           </section> : null}
+          <AppDialog open={receiptLatestCostDraft !== null} title="更正回货来源最新成本价" description="仅修改该产品行在指定供应商、指定送货单来源上的最新成本价，不改采购价或其他来源；保存后留痕。" onClose={() => { if (!busy) { setReceiptLatestCostDraft(null); setError(""); } }}>
+            {receiptLatestCostDraft ? <form className="space-y-3 text-sm" onSubmit={async (event) => {
+              event.preventDefault();
+              const price = parseProcurementCost(receiptLatestCostDraft.price);
+              if (price === null || receiptLatestCostDraft.reason.trim().length < 2) { setError("请填写有效最新成本价及至少2字修改原因"); return; }
+              const saved = await request(`/api/stock-orders/${id}/receipts/latest-cost`, "PATCH", {
+                allocation_id: receiptLatestCostDraft.receipt.id,
+                expected_cost_cny: receiptLatestCostDraft.receipt.warehouse_actual_unit_cost_cny,
+                actual_cost_cny: price,
+                reason: receiptLatestCostDraft.reason.trim(),
+              });
+              if (saved) setReceiptLatestCostDraft(null);
+            }}>
+              <p>产品行第 {items.find((item) => item.id === receiptLatestCostDraft.receipt.stock_order_item_id)?.line_number || "—"} 项 · 供应商 {receiptLatestCostDraft.receipt.supplier_code} · 送货单 {receiptLatestCostDraft.receipt.note_number}</p>
+              <label className="block">最新成本价（CNY/件）<input required inputMode="decimal" value={receiptLatestCostDraft.price} onChange={(event) => setReceiptLatestCostDraft((current) => current && { ...current, price: event.target.value })} className="mt-1 h-10 w-full rounded border px-3"/></label>
+              <label className="block">修改原因（必填）<textarea required minLength={2} maxLength={500} value={receiptLatestCostDraft.reason} onChange={(event) => setReceiptLatestCostDraft((current) => current && { ...current, reason: event.target.value })} className="mt-1 min-h-20 w-full rounded border px-3 py-2"/></label>
+              {error ? <p role="alert" className="text-rose-700">{error}</p> : null}
+              <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={() => setReceiptLatestCostDraft(null)} className="rounded border px-4 py-2">取消</button><button type="submit" disabled={busy} className="rounded bg-violet-700 px-4 py-2 text-white disabled:opacity-40">{busy ? "正在保存…" : "确认留痕更正"}</button></div>
+            </form> : null}
+          </AppDialog>
           <AppDialog open={receiptPriceDraft !== null} title="更正送货单采购价" description="仅更正所选产品分配行；保存后应付金额即时重算，原价、原因和操作者留痕。已登记付款的送货单不能由仓库直接改价。" onClose={() => { if (!busy) { setReceiptPriceDraft(null); setError(""); } }}>
             {receiptPriceDraft ? <form className="space-y-3 text-sm" onSubmit={async (event) => {
               event.preventDefault();

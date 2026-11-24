@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authErrorStatus, hasPermission, requirePermission } from "@/lib/auth/current-user";
-import { assertSupplierRoleAllowed } from "@/lib/auth/supplier-role-boundary";
 import { sqlErrorMessage } from "@/lib/sales-flow";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -38,6 +37,7 @@ const returnRecordSelect = "id,supplier_id,delivery_note_id,returned_on,reason,s
 
 async function loadReturnRecords(admin: ReturnType<typeof createAdminClient>, options: {
   supplierId: string; status: string; from: string; to: string; search: string; returnId: string; page: number;
+  recordedBy?: string;
 }) {
   let matchingReturnIds: string[] | null = null;
   const search = options.search.replace(/[%_,().\\]/g, "");
@@ -99,6 +99,7 @@ async function loadReturnRecords(admin: ReturnType<typeof createAdminClient>, op
   let query = admin.from("supplier_returns").select(returnRecordSelect)
     .order("returned_on", { ascending: false }).order("recorded_at", { ascending: false })
     .range((options.page - 1) * 50, options.page * 50 - 1);
+  if (options.recordedBy) query = query.eq("recorded_by", options.recordedBy);
   if (options.returnId) query = query.eq("id", options.returnId);
   else {
     if (options.supplierId) query = query.eq("supplier_id", options.supplierId);
@@ -139,7 +140,6 @@ async function loadReturnRecords(admin: ReturnType<typeof createAdminClient>, op
 export async function GET(request: NextRequest) {
   try {
     const { supabase, account } = await requirePermission("suppliers.returns.view");
-    assertSupplierRoleAllowed(account.role);
     const supplierId = request.nextUrl.searchParams.get("supplier_id") || "";
     const returnSupplierId = request.nextUrl.searchParams.get("return_supplier_id") || "";
     const noteId = request.nextUrl.searchParams.get("note_id") || "";
@@ -158,6 +158,7 @@ export async function GET(request: NextRequest) {
     if ((noteFrom && !date.test(noteFrom)) || (noteTo && !date.test(noteTo)) || (noteFrom && noteTo && noteFrom > noteTo)) throw new Error("送货日期范围无效");
     if ((returnFrom && !date.test(returnFrom)) || (returnTo && !date.test(returnTo)) || (returnFrom && returnTo && returnFrom > returnTo)) throw new Error("退货日期范围无效");
     const admin = createAdminClient();
+    const canReviewReturns = hasPermission(account, "suppliers.returns.credit");
     const resolvedSupplierId = supplierId;
     let resolvedReturnSupplierId = returnSupplierId;
     if (returnId) {
@@ -170,7 +171,8 @@ export async function GET(request: NextRequest) {
       .select("id,system_code,is_active").order("system_code").limit(1000);
     if (suppliers.error) throw suppliers.error;
     const returnResult = await loadReturnRecords(admin, { supplierId: resolvedReturnSupplierId, status: returnStatus,
-      from: returnFrom, to: returnTo, search: returnSearch, returnId, page: returnPage });
+      from: returnFrom, to: returnTo, search: returnSearch, returnId, page: returnPage,
+      recordedBy: canReviewReturns ? undefined : account.id });
     if (!resolvedSupplierId) return NextResponse.json({ suppliers: suppliers.data || [], notes: [], returns: returnResult.rows,
       sources: [], has_more_returns: returnResult.hasMore, return_page: returnPage });
     // Resolve the user-entered D reference through recorded receipt sources;
@@ -288,8 +290,7 @@ export async function GET(request: NextRequest) {
       relatedOrderNumbers = [...(await businessOrderNumbers(admin, orderIds)).values()];
       relatedOrderNumbers = [...new Set(relatedOrderNumbers)].sort();
     }
-    if (noteId && (account.role === "WAREHOUSE" || account.role === "ADMIN")
-      && hasPermission(account, "suppliers.returns.manage") && hasPermission(account, "stock.update")
+    if (noteId && hasPermission(account, "suppliers.returns.manage") && hasPermission(account, "stock.update")
       && hasPermission(account, "stock.procurement.edit")) {
       const result = await supabase.rpc("supplier_return_sources", {
         p_supplier_id: resolvedSupplierId, p_note_id: noteId,
@@ -315,14 +316,11 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const { supabase, account } = await requirePermission("suppliers.returns.view");
-    assertSupplierRoleAllowed(account.role);
     const body = await request.json() as Record<string, unknown>;
     const action = String(body.action || "");
-    const canManage = (account.role === "WAREHOUSE" || account.role === "ADMIN")
-      && hasPermission(account, "suppliers.returns.manage") && hasPermission(account, "stock.update")
+    const canManage = hasPermission(account, "suppliers.returns.manage") && hasPermission(account, "stock.update")
       && hasPermission(account, "stock.procurement.edit");
-    const canCredit = (account.role === "FINANCE" || account.role === "ADMIN")
-      && hasPermission(account, "suppliers.returns.credit");
+    const canCredit = hasPermission(account, "suppliers.returns.credit");
     const returnId = String(body.return_id || "");
     const reason = String(body.reason || "").trim();
     const note = String(body.note || "").trim();

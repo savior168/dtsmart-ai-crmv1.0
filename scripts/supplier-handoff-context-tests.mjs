@@ -6,6 +6,7 @@ const stockApi = read("app/api/stock-orders/[id]/route.ts");
 const stockView = read("components/stock-order-detail-view.tsx");
 const returnApi = read("app/api/supplier-returns/route.ts");
 const returnView = read("components/supplier-returns-view.tsx");
+const returnPage = read("app/supplier-returns/page.tsx");
 const handoffMigration = read("supabase/migrations/20261124035249_supplier_notification_context_and_receipt_source_visibility.sql");
 
 assert.match(stockApi, /original_allocation_id,destination_supplier_id,destination_note_number/);
@@ -39,7 +40,16 @@ assert.match(returnApi, /related_order_numbers: \[\.\.\.new Set\(record\.supplie
   "退货记录须提供可直接展示的关联 PI/D 单号汇总");
 assert.match(returnView, /query\.set\("return_id", targetReturnId\)/);
 assert.match(returnView, /query\.set\("return_supplier_id", recordSupplier\)/);
-assert.match(returnView, /记录筛选独立于上方登记条件/);
+assert.match(returnView, /const \[activeTab, setActiveTab\] = useState<"register" \| "records">\(canManage \? "register" : "records"\)/,
+  "仓库默认进入登记页，只有可登记人员才出现登记页签");
+assert.match(returnView, /canManage \? <button type="button" role="tab"[\s\S]*登记退货/,
+  "未获登记权限的财务人员不能看到退货登记页签");
+assert.match(returnView, /canManage && activeTab === "register"[\s\S]*supplier-return-register-panel/,
+  "登记筛选控件及登记表单必须只出现在已授权的登记页签");
+assert.match(returnView, /activeTab === "records" \? <section id="supplier-return-records-panel"/,
+  "退货记录与登记必须分离到独立页签");
+assert.match(returnView, /setActiveTab\("records"\)/,
+  "财务页面默认进入记录核对页签");
 assert.match(returnView, /全部供应商/);
 assert.match(returnView, /按状态筛选退货记录/);
 assert.match(returnView, /搜索退货记录送货单或订单编号/);
@@ -55,6 +65,16 @@ assert.match(returnView, /供应商：<\/span><strong>\{record\.suppliers\?\.sys
   "退货卡片头部须显示供应商代码");
 assert.match(returnView, /record\.suppliers\?\.short_name \|\| record\.suppliers\?\.english_short_name/,
   "退货卡片头部须显示供应商名称");
+assert.match(returnApi, /recordedBy\?: string[\s\S]*query\.eq\("recorded_by", options\.recordedBy\)/,
+  "非财务核对权限人员只能查询自己提交的退货记录");
+assert.match(returnApi, /canReviewReturns \? undefined : account\.id/,
+  "具备财务核对权限的人员查看完整待核记录，其他人员限定本人提交记录");
+assert.doesNotMatch(returnPage, /account\.role\s*===|account\.role\s*!==|account\.role\s*\|\|/,
+  "退货页面操作能力由权限系统授权，不叠加固定角色白名单");
+assert.doesNotMatch(returnApi, /assertSupplierRoleAllowed|account\.role\s*===\s*"WAREHOUSE"|account\.role\s*===\s*"FINANCE"/,
+  "退货API查看、登记和核款能力由专属权限项决定");
+assert.match(returnPage, /hasPermission\(account, "suppliers\.returns\.manage"\)[\s\S]*hasPermission\(account, "stock\.update"\)[\s\S]*hasPermission\(account, "stock\.procurement\.edit"\)/,
+  "管理员授权退货登记时仍需同时授权仓库更新与采购核价能力");
 assert.match(returnView, /原送货单：<\/span><strong>\{record\.supplier_delivery_notes\?\.note_number/,
   "退货卡片头部须显示原送货单号");
 assert.match(returnView, /关联 PI：<\/span><strong className="text-blue-800">\{record\.related_order_numbers\.length/,

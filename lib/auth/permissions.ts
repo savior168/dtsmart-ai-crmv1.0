@@ -212,6 +212,10 @@ export function permissionPageCode(code: string) {
 
 export function supplierGrantForbidden(role: string, permission: string) {
   if (permission === "stock.actual_cost.edit" && role !== "WAREHOUSE" && role !== "ADMIN") return true;
+  // Supplier returns have dedicated page/manage/credit permissions and may be
+  // explicitly delegated by an administrator. Other supplier financial and
+  // procurement permissions remain blocked for sales and clerical roles.
+  if (permission.startsWith("suppliers.returns.")) return false;
   return (role === "SALES" || role === "ORDER_CLERK")
     && (permission.startsWith("supplier.") || permission.startsWith("suppliers.")
       || permission === "sales.performance.actual_profit.view" || permission === "reports.actual_profit.view");

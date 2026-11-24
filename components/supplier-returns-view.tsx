@@ -46,6 +46,7 @@ function productName(snapshot: Record<string, unknown>) {
 }
 
 export function SupplierReturnsView({ canManage, canCredit }: { canManage: boolean; canCredit: boolean }) {
+  const [activeTab, setActiveTab] = useState<"register" | "records">(canManage ? "register" : "records");
   const [supplierId, setSupplierId] = useState("");
   const [noteId, setNoteId] = useState("");
   const [noteSearch, setNoteSearch] = useState("");
@@ -116,7 +117,10 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   }, [returnSearchDraft]);
   useEffect(() => {
     const target = new URLSearchParams(window.location.search).get("return_id") || "";
-    if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(target)) setDeepLinkedReturnId(target);
+    if (/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(target)) {
+      setDeepLinkedReturnId(target);
+      setActiveTab("records");
+    }
   }, []);
   useEffect(() => { void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId,
     returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch); },
@@ -189,7 +193,18 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
 
   return <main className="mx-auto max-w-7xl space-y-4 p-5 text-sm text-slate-800">
     <div><h1 className="text-xl font-semibold text-slate-950">供应商退货</h1>
-      <p className="mt-1 text-slate-500">仓库按原送货单登记实际退回的产品；财务核实供应商扣款后，才更新应付款。原回货和付款记录不删除。</p></div>
+      <p className="mt-1 text-slate-500">仓库登记实际退货并查看本人提交记录；财务在退货记录中核对扣款、处理争议或审批冲正。</p></div>
+    <div role="tablist" aria-label="供应商退货功能" className="flex gap-2 border-b">
+      {canManage ? <button type="button" role="tab" aria-selected={activeTab === "register"}
+        id="supplier-return-register-tab" aria-controls="supplier-return-register-panel" tabIndex={activeTab === "register" ? 0 : -1}
+        onClick={() => setActiveTab("register")}
+        className={`border-b-2 px-4 py-2 ${activeTab === "register" ? "border-blue-600 font-semibold text-blue-700" : "border-transparent text-slate-600 hover:text-blue-700"}`}>登记退货</button> : null}
+      <button type="button" role="tab" aria-selected={activeTab === "records"} aria-controls="supplier-return-records-panel"
+        id="supplier-return-records-tab" tabIndex={activeTab === "records" ? 0 : -1} onClick={() => setActiveTab("records")}
+        className={`border-b-2 px-4 py-2 ${activeTab === "records" ? "border-blue-600 font-semibold text-blue-700" : "border-transparent text-slate-600 hover:text-blue-700"}`}>
+        退货记录{canCredit ? "／财务核对" : ""}</button>
+    </div>
+    {canManage && activeTab === "register" ? <div id="supplier-return-register-panel" role="tabpanel" aria-labelledby="supplier-return-register-tab" tabIndex={0} className="space-y-4">
     <section className="rounded-xl border bg-white p-4 shadow-sm">
       <div className="grid items-end gap-3 lg:grid-cols-[minmax(180px,1fr)_auto_minmax(240px,1.4fr)]">
         <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
@@ -253,7 +268,8 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         <button type="submit" disabled={busy || loading || !selected.length || invalidQuantity || !reason.trim()}
           className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40">{busy ? "登记中…" : replacementOldId ? "原子更正并留痕" : "确认实物退货并留痕"}</button></div>
     </form> : null}
-    <section className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><div><h2 className="font-semibold">退货记录</h2><p className="mt-1 text-xs text-slate-500">记录筛选独立于上方登记条件；不选供应商时显示你有权限查看的全部记录。</p></div>
+    </div> : null}
+    {activeTab === "records" ? <section id="supplier-return-records-panel" role="tabpanel" aria-labelledby="supplier-return-records-tab" tabIndex={0} className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><div><h2 className="font-semibold">退货记录{canCredit ? "与财务核对" : ""}</h2><p className="mt-1 text-xs text-slate-500">记录筛选独立于登记条件；仅显示你有权限查看的记录。</p></div>
       <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId,
         returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch)} className="text-blue-700">刷新</button></div>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_minmax(150px,1fr)_minmax(130px,0.8fr)_minmax(130px,0.8fr)_auto]">
@@ -290,7 +306,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
             setSupplierId(record.supplier_id); setNoteSearchDraft(""); setNoteSearch(""); setNoteFrom(""); setNoteTo(""); setSelectedDatePreset(""); setNoteId(record.delivery_note_id); setReturnedOn(record.returned_on);
             setQuantities(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, String(line.quantity)])));
             setReplacementRestored(Object.fromEntries(record.supplier_return_lines.map((line) => [line.receipt_allocation_id, line.quantity])));
-            setReason(record.reason); setReplacementOldId(record.id); setRequestId(crypto.randomUUID());
+            setReason(record.reason); setReplacementOldId(record.id); setRequestId(crypto.randomUUID()); setActiveTab("register");
           }} className="text-blue-700">更正并重登</button> : null}
           {canManage && ["PENDING", "DISPUTED"].includes(record.status) ? <button type="button" onClick={() => setActionDraft({ action: "CANCEL", record, note: "" })} className="text-rose-700">撤回误登记</button> : null}
           {canManage && record.status === "CREDITED" ? <button type="button" onClick={() => setActionDraft({ action: "REQUEST_REVERSAL", record, note: "" })} className="text-amber-800">申请留痕冲正</button> : null}
@@ -306,7 +322,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
       </div>{(data.returns.length > 0 || returnPage > 1) ? <div className="mt-3 flex items-center justify-end gap-3"><button type="button" disabled={loading || returnPage <= 1}
         onClick={() => setReturnPage((value) => value - 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">上一页</button>
         <span>第 {returnPage} 页</span><button type="button" disabled={loading || !data.has_more_returns}
-          onClick={() => setReturnPage((value) => value + 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">下一页</button></div> : null}</section>
+          onClick={() => setReturnPage((value) => value + 1)} className="rounded border px-3 py-1.5 disabled:opacity-40">下一页</button></div> : null}</section> : null}
     {error ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p> : null}
     <AppDialog open={returnConfirmation !== null} title={returnConfirmation?.replacing ? "确认更正退货记录" : "确认实际退货登记"}
       description="请核对供应商、原送货单、逐项数量和待确认扣款。提交后留痕；财务确认前不改变应付款。"
