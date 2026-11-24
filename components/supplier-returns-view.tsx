@@ -16,7 +16,7 @@ type ReturnLine = { id: string; receipt_allocation_id: string; stock_order_item_
   supplier_receipt_allocations?: { product_snapshot: Record<string, unknown> } | null };
 type ReturnRecord = { id: string; delivery_note_id: string; returned_on: string; reason: string;
   status: string; recorded_at: string; review_note: string | null; reversal_reason: string | null;
-  supplier_id: string; suppliers?: { system_code: string } | null;
+  supplier_id: string; suppliers?: { system_code: string; short_name: string | null; english_short_name: string | null } | null;
   related_order_numbers: string[];
   supplier_delivery_notes?: { note_number: string } | null;
   supplier_return_lines: ReturnLine[] };
@@ -273,14 +273,15 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
           className="mt-4 h-10 rounded-lg border px-3 text-blue-700">清除筛选</button>
       </div>
       <div className="mt-3 space-y-2">{!loading && data.returns.map((record) => <div key={record.id} className={`rounded-lg border p-3 ${record.id === deepLinkedReturnId ? "border-blue-300 bg-blue-50/40 ring-1 ring-blue-200" : ""}`}>
-        <div className="flex flex-wrap justify-between gap-2"><div><span className="font-medium text-slate-700">{record.suppliers?.system_code || "未知供应商"}</span><span className="mx-2 text-slate-300">·</span><span className="text-slate-500">原送货单：</span><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
+        <div className="flex flex-wrap justify-between gap-2"><div><span>供应商：</span><strong>{record.suppliers?.system_code || "未知代码"}</strong><span className="ml-1">{record.suppliers?.short_name || record.suppliers?.english_short_name || "未命名供应商"}</span>
+          <span className="mx-2 text-slate-300">·</span><span className="text-slate-500">原送货单：</span><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
+          <span className="mx-2 text-slate-300">·</span><span className="text-slate-500">关联 PI：</span><strong className="text-blue-800">{record.related_order_numbers.length ? record.related_order_numbers.join("、") : "未关联"}</strong>
           <span className="ml-2 text-slate-500">{record.returned_on}</span><span className="ml-2 rounded bg-slate-100 px-2 py-0.5">{statusText[record.status] || record.status}</span></div>
           <strong>{currency(record.supplier_return_lines.reduce((sum, line) => sum + Number(line.amount_cny), 0))}</strong></div>
-        <p className="mt-1 text-blue-800">关联 PI：{record.related_order_numbers.length ? record.related_order_numbers.join("、") : "未关联"}</p>
         <p className="mt-1 text-slate-600">{record.reason} · {record.supplier_return_lines.reduce((sum, line) => sum + line.quantity, 0)} 件／{record.supplier_return_lines.length} 来源</p>
         <details className="mt-2"><summary className="cursor-pointer text-blue-700">查看退货产品与金额</summary>
           <div className="mt-2 space-y-1">{record.supplier_return_lines.map((line) => <div key={line.id} className="flex justify-between gap-3 rounded bg-slate-50 px-2 py-1">
-            <span>{productName(line.supplier_receipt_allocations?.product_snapshot || {})} · {line.quantity} 件 × {currency(line.purchase_unit_price_cny)}<span className="ml-2 text-slate-500">关联 PI：{line.order_reference_number || "未关联"}</span></span>
+            <span>{productName(line.supplier_receipt_allocations?.product_snapshot || {})} · {line.quantity} 件 × {currency(line.purchase_unit_price_cny)}</span>
             <span className="tabular-nums">{currency(line.amount_cny)}</span></div>)}</div></details>
         {record.review_note ? <p className="mt-1 text-amber-800">财务意见：{record.review_note}</p> : null}
         {record.reversal_reason ? <p className="mt-1 text-slate-500">冲正原因：{record.reversal_reason}</p> : null}

@@ -34,7 +34,7 @@ async function businessOrderNumbers(admin: ReturnType<typeof createAdminClient>,
   return numbers;
 }
 
-const returnRecordSelect = "id,supplier_id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,suppliers(system_code),supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))";
+const returnRecordSelect = "id,supplier_id,delivery_note_id,returned_on,reason,status,recorded_at,review_note,reversal_reason,suppliers(system_code,short_name,english_short_name),supplier_delivery_notes(note_number),supplier_return_lines(id,stock_order_item_id,quantity,purchase_unit_price_cny,amount_cny,receipt_allocation_id,supplier_receipt_allocations!supplier_return_lines_receipt_allocation_id_fkey(product_snapshot))";
 
 async function loadReturnRecords(admin: ReturnType<typeof createAdminClient>, options: {
   supplierId: string; status: string; from: string; to: string; search: string; returnId: string; page: number;

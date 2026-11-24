@@ -14,6 +14,9 @@ assert.match(stockView, /待财务核对：\{change\.quantity\} 件转至 \{chan
 assert.match(stockView, /原来源暂有效/);
 assert.match(stockView, /回货来源更正申请/);
 assert.match(stockView, /source_change_id/);
+assert.match(stockView, /打开财务审核入口/);
+assert.match(stockView, /supplier-reconciliation#supplier-source-change-review/);
+assert.match(read("components/supplier-source-change-review.tsx"), /id="supplier-source-change-review"/);
 assert.match(stockView, /source-change-request-\$\{changeId\}/);
 assert.match(handoffMigration, /供应商退货待核款/);
 assert.match(handoffMigration, /送货单 ' ?\|\|note_number\|\| ?' · PI\/备货单 '/);
@@ -46,10 +49,17 @@ assert.doesNotMatch(returnView, /sources: \[\], returns: \[\], selected_note:/,
   "修改登记供应商时不得清空独立退货历史列表");
 assert.doesNotMatch(returnView, /请先选择供应商查看退货记录/);
 assert.match(returnView, /record\.id === deepLinkedReturnId/);
-assert.match(returnView, /原送货单：/);
-assert.match(returnView, /关联 PI：\{record\.related_order_numbers\.length \? record\.related_order_numbers\.join\("、"\) : "未关联"\}/,
-  "退货卡片必须在折叠详情外直接显示关联 PI/D 单号");
-assert.match(returnView, /关联 PI：\{line\.order_reference_number \|\| "未关联"\}/,
-  "退货记录的每个产品行都应显示对应 PI/D 单号");
+assert.match(returnApi, /suppliers\(system_code,short_name,english_short_name\)/,
+  "退货历史须返回供应商代码及中英文名称");
+assert.match(returnView, /供应商：<\/span><strong>\{record\.suppliers\?\.system_code/,
+  "退货卡片头部须显示供应商代码");
+assert.match(returnView, /record\.suppliers\?\.short_name \|\| record\.suppliers\?\.english_short_name/,
+  "退货卡片头部须显示供应商名称");
+assert.match(returnView, /原送货单：<\/span><strong>\{record\.supplier_delivery_notes\?\.note_number/,
+  "退货卡片头部须显示原送货单号");
+assert.match(returnView, /关联 PI：<\/span><strong className="text-blue-800">\{record\.related_order_numbers\.length/,
+  "退货卡片头部须显示关联 PI/D 单号");
+assert.doesNotMatch(returnView, /关联 PI：\{line\.order_reference_number/,
+  "产品明细行不得重复显示已在卡片头部汇总的关联 PI/D 单号");
 
 console.log("Supplier handoff context and deep-link regression checks passed.");

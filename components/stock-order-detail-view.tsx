@@ -1086,6 +1086,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                             {activeSources.map((source) => <div key={source.label} className="break-all">{source.label} · {source.quantity} 件</div>)}
                             {pendingSources.map((change) => <div key={change.id} className="break-words rounded bg-amber-50 px-1.5 py-1 text-amber-800">
                               待财务核对：{change.quantity} 件转至 {change.destination_supplier_code} · {change.destination_note_number}（原来源暂有效）
+                              <Link href="/supplier-reconciliation#supplier-source-change-review" className="ml-1 font-medium underline">打开财务审核入口 ↗</Link>
                             </div>)}
                             {!activeSources.length && !pendingSources.length ? <span className="text-slate-400">未关联送货单</span> : null}
                           </div>;
