@@ -83,7 +83,9 @@ type Payload = {
     brand: string | null;
     model: string | null;
     quality: string | null;
+    quality_en?: string | null;
     description: string | null;
+    description_en?: string | null;
     description_zh: string | null;
     quantity: number;
     unit_price: number;
@@ -453,7 +455,8 @@ export function OrderDetailView({ id }: { id: string }) {
             currency={o.currency} fxRate={Number(o.fx_rate_cny_to_payment || 0)}
             items={data.items.filter((item) => !item.pi_amendment_cancelled_at).map((item) => ({ id: item.id, line_number: item.line_number,
               item_name: item.item_name, brand: item.brand || "", model: item.model || "",
-              quality: item.quality || "", description: item.description || "",
+              quality: item.quality || "", quality_en: item.quality_en || "", description: item.description || "",
+              description_en: item.description_en || "",
               description_zh: item.description_zh || "", preparation_requirement: item.preparation_requirement || "",
               internal_note: item.internal_note || "", quantity: Number(item.quantity),
               unit_price_payment: Number(item.unit_price || 0),

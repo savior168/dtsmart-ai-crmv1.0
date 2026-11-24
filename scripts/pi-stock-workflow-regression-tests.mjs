@@ -357,6 +357,7 @@ assert.doesNotMatch(piForm, /从商品库添加|searchProducts|productQuery/, "P
 assert.ok(piForm.includes('"销售单价（¥） *", ...(currency !== "CNY" ? [`销售单价（'), "PI录入单币种时使用带符号的唯一单价列，外币时按需显示付款币种列");
 assert.ok(piForm.includes('"销售金额（¥）", ...(currency !== "CNY" ? [`销售金额（'), "PI录入单币种时使用带符号的唯一金额列，外币时按需显示付款币种金额");
 assert.match(piForm, /产品总金额（RMB）[\s\S]*产品总利润（RMB）/, "产品明细底部必须展示总金额和总利润");
+assert.match(piForm, /const totalQuantity = items\.reduce[\s\S]*产品总数量：<strong>\{totals\.totalQuantity\} 件<\/strong>/, "PI明细汇总必须实时展示有效数量合计");
 assert.match(piForm, /产品总利润率：[\s\S]*totals\.totalProfitCny \/ totals\.subtotalCny \* 100/, "整单利润率必须按产品利润除以产品销售额计算");
 assert.ok(piForm.includes('const [validUntil, setValidUntil] = useState("");'), "新建PI有效期默认留空");
 assert.ok(!piForm.includes("const defaultValidity ="), "新建PI不能自动生成有效期");
