@@ -24,7 +24,7 @@ import { STOCK_ITEM_PROGRESS, stockItemProgress, stockItemProgressKey, stockProg
 import { matchActiveSupplierCode } from "@/lib/suppliers/match-code";
 import { SupplierDeliveryNoteFiles, type SupplierDeliveryNoteView } from "@/components/supplier-delivery-note-files";
 import { AppSelect } from "@/components/ui/app-select";
-import { summarizeReceiptSources } from "@/lib/stock-receipt-source-summary";
+import { summarizeReceiptPurchasePrices, summarizeReceiptSources } from "@/lib/stock-receipt-source-summary";
 type Item = {
   id: string;
   line_number: number;
@@ -1073,7 +1073,22 @@ export function StockOrderDetailView({ id }: { id: string }) {
                         {item.warehouse_actual_unit_cost_cny !== null ? <small className={`block whitespace-nowrap ${Number(item.warehouse_actual_unit_cost_cny) > Number(item.estimated_unit_cost_cny) ? "text-amber-800" : Number(item.warehouse_actual_unit_cost_cny) < Number(item.estimated_unit_cost_cny) ? "text-emerald-700" : "text-slate-500"}`}>{Number(item.warehouse_actual_unit_cost_cny) === Number(item.estimated_unit_cost_cny) ? "已核 · 一致" : `${Number(item.warehouse_actual_unit_cost_cny) > Number(item.estimated_unit_cost_cny) ? "↑ 涨" : "↓ 降"} ${Math.abs(Number(item.warehouse_actual_unit_cost_cny) - Number(item.estimated_unit_cost_cny)).toFixed(2)}`}</small> : null}
                       </div></td>
                       {canViewProcurement ? <>
-                        <td className="px-2 py-2">{canEditProcurement && !receiptBackedItemIds.has(item.id) ? <input inputMode="decimal" value={procurementDraft[item.id]?.cost || ""} onChange={(event) => setProcurementDraft((current) => ({ ...current, [item.id]: { cost: event.target.value, note: current[item.id]?.note || "" } }))} placeholder="未录入" aria-label={`第 ${item.line_number} 项采购价（CNY/件）`} className="h-9 w-full min-w-0 rounded border px-2 text-right tabular-nums" /> : <><span className={item.procurement_cost_confirmed ? "tabular-nums" : "text-slate-400"}>{item.procurement_cost_confirmed ? Number(item.procurement_cost).toFixed(2) : "未录入"}</span>{canEditProcurement && receiptBackedItemIds.has(item.id) ? <button type="button" onClick={() => { setReceiptFocusItemId(item.id); document.getElementById("stock-receipt-records")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="mt-1 block text-xs text-blue-700 hover:underline">更正采购价 ↓</button> : null}</>}</td>
+                        <td className="px-2 py-2">{(() => {
+                          const sourcePrices = summarizeReceiptPurchasePrices(data.receipts || [], item.id);
+                          return <>
+                            {canEditProcurement && !receiptBackedItemIds.has(item.id)
+                              ? <input inputMode="decimal" value={procurementDraft[item.id]?.cost || ""} onChange={(event) => setProcurementDraft((current) => ({ ...current, [item.id]: { cost: event.target.value, note: current[item.id]?.note || "" } }))} placeholder="未录入" aria-label={`第 ${item.line_number} 项采购价（CNY/件）`} className="h-9 w-full min-w-0 rounded border px-2 text-right tabular-nums" />
+                              : sourcePrices.length
+                                ? <div className="max-h-24 space-y-1 overflow-y-auto text-xs leading-4" aria-label={`第 ${item.line_number} 项按回货来源的采购价`}>
+                                  {sourcePrices.map((source) => <div key={`${source.supplier_code}\u0000${source.note_number}\u0000${source.purchase_unit_price_cny ?? "missing"}`} className="break-words" title={`${source.purchase_unit_price_cny === null ? "采购价待录入" : `CNY ${source.purchase_unit_price_cny.toFixed(2)}/件`} · ${source.supplier_code} · ${source.note_number} · ${source.quantity} 件`}>
+                                    <span className="font-medium tabular-nums">{source.purchase_unit_price_cny === null ? "待录价" : source.purchase_unit_price_cny.toFixed(2)}</span>
+                                    <span className="text-slate-500"> · {source.supplier_code}/{source.note_number}</span>
+                                  </div>)}
+                                </div>
+                                : <span className={item.procurement_cost_confirmed ? "tabular-nums" : "text-slate-400"}>{item.procurement_cost_confirmed ? Number(item.procurement_cost).toFixed(2) : "未录入"}</span>}
+                            {canEditProcurement && receiptBackedItemIds.has(item.id) ? <button type="button" onClick={() => { setReceiptFocusItemId(item.id); document.getElementById("stock-receipt-records")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="mt-1 block text-xs text-blue-700 hover:underline">更正采购价 ↓</button> : null}
+                          </>;
+                        })()}</td>
                         <td className={`px-2 py-2 text-right tabular-nums ${procurementRows[index]?.difference !== null && (procurementRows[index]?.difference ?? 0) < 0 ? "text-rose-700" : "text-emerald-700"}`}>{procurementRows[index]?.difference === null ? "—" : Number(procurementRows[index]?.difference).toFixed(2)}</td>
                       </> : null}
                       <td className="px-2 py-2">{item.quantity}</td>
