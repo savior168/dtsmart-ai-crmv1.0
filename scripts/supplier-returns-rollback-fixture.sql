@@ -65,6 +65,18 @@ begin
     '测试质量问题退回供应商',jsonb_build_array(jsonb_build_object(
       'receipt_allocation_id',receipt_id,'quantity',2)));
   return_id:=result.id;
+  set constraints supplier_return_handoff_notify immediate;
+  if not exists(select 1 from public.system_notifications
+      where entity_type='supplier_return' and entity_id=return_id
+        and type='SUPPLIER_FINANCE_REVIEW'
+        and content like '%2 件 / CNY 20.00%')
+    or exists(select recipient_id from public.system_notifications
+      where entity_type='supplier_return' and entity_id=return_id
+        and type='SUPPLIER_FINANCE_REVIEW'
+      group by recipient_id having count(*)<>1) then
+    raise exception '退货通知须准确包含2件/CNY 20.00且每位财务收件人仅一条';
+  end if;
+  set constraints supplier_return_handoff_notify deferred;
   select * into stock from public.stock_orders where id=stock_id;
   if result.status<>'PENDING' or
     (select received_quantity from public.stock_order_items where id=item_id)<>3 or
