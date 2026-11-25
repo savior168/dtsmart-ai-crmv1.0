@@ -61,6 +61,10 @@ assert.doesNotMatch(returnView, /请先选择供应商查看退货记录/);
 assert.match(returnView, /record\.id === deepLinkedReturnId/);
 assert.match(returnApi, /suppliers\(system_code,short_name,english_short_name\)/,
   "退货历史须返回供应商代码及中英文名称");
+assert.match(returnApi, /const suppliers = await admin\.from\("suppliers"\)[\s\S]*?\.select\("id,system_code,short_name,english_short_name,is_active"\)/,
+  "退货筛选供应商选项须返回名称，避免下拉列表统一显示未命名");
+assert.match(returnView, /supplier\.system_code\} · \{supplier\.short_name \|\| supplier\.english_short_name/,
+  "退货登记与记录筛选器须显示供应商代码和可用名称");
 assert.match(returnView, /供应商：<\/span><strong>\{record\.suppliers\?\.system_code/,
   "退货卡片头部须显示供应商代码");
 assert.match(returnView, /record\.suppliers\?\.short_name \|\| record\.suppliers\?\.english_short_name/,
