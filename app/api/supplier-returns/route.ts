@@ -168,7 +168,7 @@ export async function GET(request: NextRequest) {
       resolvedReturnSupplierId = targetReturn.data.supplier_id;
     }
     const suppliers = await admin.from("suppliers")
-      .select("id,system_code,is_active").order("system_code").limit(1000);
+      .select("id,system_code,short_name,english_short_name,is_active").order("system_code").limit(1000);
     if (suppliers.error) throw suppliers.error;
     const returnResult = await loadReturnRecords(admin, { supplierId: resolvedReturnSupplierId, status: returnStatus,
       from: returnFrom, to: returnTo, search: returnSearch, returnId, page: returnPage,
