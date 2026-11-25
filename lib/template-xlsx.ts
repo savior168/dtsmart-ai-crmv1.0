@@ -369,6 +369,7 @@ export async function buildStockWorkbook(stock: StockExportData, items: (QuoteIt
     ["D9", [`货代收货信息：`, `收货人：${stock.forwarder_recipient || "未填写"}`, `电话：${stock.forwarder_phone || "未填写"}`, `地址：${stock.forwarder_address || "未填写"}`].join("\n")],
     ["B9", "货代收货信息：\n＊收货人（姓名/电话）\n＊详细收货地址："],
     ["B10", stock.status_label ? `备货状态：${stock.status_label}` : ""],
+    ["L12", "产品质量/描述补充（展示给后端）"],
   ];
   for (const [cell, value] of values) xml = setCell(xml, cell, value);
   if (stock.status_label) xml = withRowHeight(xml, 10, 20);

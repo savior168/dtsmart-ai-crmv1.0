@@ -51,7 +51,7 @@ const aliases: Partial<Record<keyof ProductImportNormalized, string[]>> = {
   quality: ["质量", "品质", "quality", "产品质量", "产品质量（展示给客户）"],
   color: ["颜色", "color", "colour"],
   packaging: ["包装", "包装规格", "package", "packaging"],
-  description_zh: ["中文描述", "后端描述", "产品质量/描述中文（展示给后端）"],
+  description_zh: ["中文描述", "后端描述", "产品质量/描述中文（展示给后端）", "产品质量/描述补充（展示给后端）"],
   description_en: ["英文描述", "description", "产品描述（展示给客户）"],
   unit: ["单位", "unit"],
   minimum_order_quantity: ["moq", "起订量", "最小起订量", "minimum quantity"],

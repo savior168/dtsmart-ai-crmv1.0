@@ -63,7 +63,7 @@ assert.equal(wholeExample.A30.v, "手机屏幕");
 const basic = wholeTemplate.Sheets["PI基本信息"];
 const lines = wholeTemplate.Sheets["PI产品明细"];
 assert.equal(lines.E1.v, "产品描述", "产品描述应选填");
-assert.equal(lines.F1.v, "产品质量/描述中文（展示给后端）", "中文描述应选填");
+assert.equal(lines.F1.v, "产品质量/描述补充（展示给后端）", "后端补充描述应选填");
 assert.match(lines.K501.f, /H501\*J501/, "500行金额须自动计算");
 assert.match(lines.L501.f, /H501-G501/, "500行利润须自动计算");
 assert.match(lines.M501.f, /L501\/K501/, "500行利润率须自动计算");

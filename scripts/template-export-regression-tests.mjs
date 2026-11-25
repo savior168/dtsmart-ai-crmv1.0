@@ -189,11 +189,11 @@ assert.match(stock.J11.z, /^"PI预估成本 ∑= "/, "销售导出汇总应标�
 assert.match(warehouseStock.J11.z, /^"采购总金额 ∑= "/, "仓库采购汇总应明确标注真实采购总金额");
 assert.equal(stock.J13.v, 8.5, "成本单价必须来自PI预估成本，与采购确认价无关");
 assert.equal(stock.J14.v, 8.5, "每行预估成本均须带入备货单");
-for (const [cell, label] of Object.entries({ C12: "产品类型", E12: "产品品牌", F12: "产品型号", G12: "产品质量（展示给客户）", H12: "产品描述（展示给客户）", J12: "成本单价", K12: "订单数量", L12: "产品质量/描述中文（展示给后端）", N12: "注意事项及理货要求（展示给后端）" })) {
+for (const [cell, label] of Object.entries({ C12: "产品类型", E12: "产品品牌", F12: "产品型号", G12: "产品质量（展示给客户）", H12: "产品描述（展示给客户）", J12: "成本单价", K12: "订单数量", L12: "产品质量/描述补充（展示给后端）", N12: "注意事项及理货要求（展示给后端）" })) {
   assert.equal(stock[cell].v, label, `备货 Excel 的 ${cell} 列名称须与指定模板一致`);
 }
 const stockPreviewSource = readFileSync("components/order-print-preview.tsx", "utf8").split("{stock?<>")[1]?.split("</>:null}")[0] || "";
-for (const label of ["产品质量", "产品描述", "成本单价", "订单数量", "产品质量/描述中文", "注意事项及理货要求"]) assert.ok(stockPreviewSource.includes(label), `备货预览须显示模板列头 ${label}`);
+for (const label of ["产品质量", "产品描述", "成本单价", "订单数量", "产品质量/描述补充", "注意事项及理货要求"]) assert.ok(stockPreviewSource.includes(label), `备货预览须显示模板列头 ${label}`);
 assert.match(stockPreviewSource, /\[4,5,stock\.can_view_procurement\?10:8,stock\.can_view_procurement\?11:9\]\.includes\(index\)/, "备货预览的质量、描述和仓库列说明须按角色显示且索引准确");
 assert.doesNotMatch(stockPreviewSource, /成本单价（人民币）|仓库备注：\$\{item\.internal_note/, "备货预览列头和销售备注内容必须区分准确");
 assert.match(stockPreviewSource, /采购总金额/, "仓库备货预览须显示实际采购总金额");

@@ -5,12 +5,12 @@ export type PiAmendmentLine = {
   brand: string;
   model: string;
   quality: string;
-  quality_en?: string;
-  description?: string;
-  description_en?: string;
-  description_zh?: string;
-  preparation_requirement?: string;
-  internal_note?: string;
+  quality_en?: string | null;
+  description?: string | null;
+  description_en?: string | null;
+  description_zh?: string | null;
+  preparation_requirement?: string | null;
+  internal_note?: string | null;
   quantity: number;
   unit_price_cny: number;
   estimated_unit_cost_cny: number;
@@ -31,7 +31,7 @@ export type PiLineChange = {
 function sameProduct(a: PiAmendmentLine, b: PiAmendmentLine) {
   return a.item_name === b.item_name && a.brand === b.brand
     && a.model === b.model && a.quality === b.quality
-    && a.quality_en === b.quality_en;
+    && (a.quality_en ?? "") === (b.quality_en ?? "");
 }
 
 export function diffPiAmendment(
@@ -64,11 +64,11 @@ export function diffPiAmendment(
         ...(line.quantity !== updated.quantity ? ["QUANTITY" as const] : []),
         ...(line.unit_price_cny !== updated.unit_price_cny
           || line.estimated_unit_cost_cny !== updated.estimated_unit_cost_cny ? ["PRICE" as const] : []),
-        ...(line.description !== updated.description
-          || line.description_en !== updated.description_en
-          || line.description_zh !== updated.description_zh
-          || line.preparation_requirement !== updated.preparation_requirement
-          || line.internal_note !== updated.internal_note ? ["SPEC" as const] : []),
+        ...((line.description ?? "") !== (updated.description ?? "")
+          || (line.description_en ?? "") !== (updated.description_en ?? "")
+          || (line.description_zh ?? "") !== (updated.description_zh ?? "")
+          || (line.preparation_requirement ?? "") !== (updated.preparation_requirement ?? "")
+          || (line.internal_note ?? "") !== (updated.internal_note ?? "") ? ["SPEC" as const] : []),
       ];
     const prepared = state.prepared_quantity || 0;
     if (!Number.isSafeInteger(prepared) || prepared < 0 || prepared > state.received_quantity) {

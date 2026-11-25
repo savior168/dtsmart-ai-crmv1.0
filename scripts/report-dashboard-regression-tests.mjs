@@ -85,7 +85,7 @@ assert.match(performanceApi, /teamOwnerIds = await activeDescendantIds\(account\
 assert.match(performanceApi, /trends: \{ granularity: trendGranularity, periods: trendPeriods, sellers: sellerTrends, top_customers: customerTrends, top_products: productTrends \}/, "业绩接口应返回销售员、重点客户与热销产品的时序数据");
 assert.match(reports, /销售员业绩走势[\s\S]*高业绩客户下单走势/, "业绩分析须提供销售员与重点客户走势");
 assert.match(reports, /悬停数据点查看金额与单数/, "走势需支持核对单期成交金额与订单数");
-assert.match(reports, /<h3 className="text-sm font-medium text-slate-600">成交额<\/h3>[\s\S]*¥[\s\S]*\$/, "RMB and USD amounts must use the standard ¥ and $ symbols");
+assert.match(reports, /<h3 className="text-sm font-medium text-slate-600">成交额<\/h3>[\s\S]*CNY[\s\S]*USD/, "CNY and USD amounts must use unambiguous currency codes");
 assert.match(reports, /PI 产品毛利[\s\S]*毛利率[\s\S]*产品销售额[\s\S]*销售录入成本/, "PI gross profit, margin, product sales, and PI-entered cost must be shown as one related result");
 assert.match(reports, /在当前业绩明细中搜索[\s\S]*<AppPagination/, "PI 明细必须支持本地检索并保留统一分页");
 assert.match(reports, /performance\.actual_totals \? <><td[\s\S]*actual_net_profit_cny/, "逐单实际纯利只向已获授权的视图展示");

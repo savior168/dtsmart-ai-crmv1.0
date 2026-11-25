@@ -38,6 +38,35 @@ const sameProductNewLine = { ...original, id: "new-same-product", line_number: n
 assert.deepEqual(diffPiAmendment([shippedLine], [shippedLine, sameProductNewLine], new Map([[shippedLine.id,
   { received_quantity: 5, prepared_quantity: 5, shipped_quantity: 5 }]])).map((change) => change.kind), ["ADDED"],
 "adding the same product identity creates a separate line and does not mutate the shipped line");
+const shippedWithNullOptionalFields = { ...shippedLine, quality_en: null, description_en: null,
+  preparation_requirement: null, internal_note: null };
+assert.deepEqual(diffPiAmendment([shippedWithNullOptionalFields],
+  [{ ...shippedWithNullOptionalFields, quality_en: "", description_en: "",
+    preparation_requirement: "", internal_note: "" }], new Map([[shippedLine.id,
+    { received_quantity: 5, prepared_quantity: 5, shipped_quantity: 5 }]])), [],
+  "空字符串与数据库 NULL 的可选字段应视为相同，不得误判已交货代产品变更");
+assert.throws(() => diffPiAmendment([shippedWithNullOptionalFields],
+  [{ ...shippedWithNullOptionalFields, quality_en: "Original" }], new Map([[shippedLine.id,
+    { received_quantity: 5, prepared_quantity: 5, shipped_quantity: 5 }]])), /已有交货代/,
+  "真正修改已交货代产品英文质量仍须拦截");
+assert.deepEqual(diffPiAmendment([shippedWithNullOptionalFields],
+  [{ ...shippedWithNullOptionalFields }, sameProductNewLine], new Map([[shippedLine.id,
+    { received_quantity: 5, prepared_quantity: 5, shipped_quantity: 5 }]])).map((change) => change.kind),
+  ["ADDED"], "unchanged nullable database fields must remain null when adding a product");
+assert.throws(() => diffPiAmendment([shippedWithNullOptionalFields],
+  [{ ...shippedWithNullOptionalFields, internal_note: "changed" }, sameProductNewLine],
+  new Map([[shippedLine.id, { received_quantity: 5, prepared_quantity: 5, shipped_quantity: 5 }]])),
+  /已有交货代/, "a real edit to a shipped product must still be blocked");
+const partiallyShipped = { ...shippedWithNullOptionalFields, quantity: 85 };
+const twoAdditions = [sameProductNewLine, { ...sameProductNewLine, id: "second-added-line" }];
+const partialProgress = new Map([[partiallyShipped.id,
+  { received_quantity: 41, prepared_quantity: 41, shipped_quantity: 41 }]]);
+assert.deepEqual(diffPiAmendment([partiallyShipped], [partiallyShipped, ...twoAdditions], partialProgress)
+  .map((change) => change.kind), ["ADDED", "ADDED"],
+  "two added rows must not touch a partially shipped existing row");
+assert.throws(() => diffPiAmendment([partiallyShipped],
+  [{ ...partiallyShipped, quantity: 86 }, ...twoAdditions], partialProgress), /已有交货代/,
+  "the existing partially shipped row remains immutable even when additions are present");
 assert.throws(() => diffPiAmendment([original], [], new Map([[original.id,
   { received_quantity: 6, shipped_quantity: 1 }]])), /已有交货代/);
 assert.throws(() => diffPiAmendment([original, original], [], new Map()), /重复行/);

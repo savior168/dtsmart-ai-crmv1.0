@@ -305,6 +305,10 @@ export function StockOrderDetailView({ id }: { id: string }) {
   const paginatedItems = visibleItems.slice((safeItemPage - 1) * itemPageSize, safeItemPage * itemPageSize);
   const selectedItems = items.filter((item) => selectedItemIds.includes(item.id));
   const startableItems = selectedItems.filter((item) => item.preparation_status === "WAITING");
+  const receivableItems = selectedItems.filter((item) => item.received_quantity < item.quantity);
+  const preparableItems = selectedItems.filter((item) =>
+    item.received_quantity === item.quantity && item.prepared_quantity < item.quantity);
+  const shippableItems = selectedItems.filter((item) => item.prepared_quantity > item.shipped_quantity);
   const visibleIds = visibleItems.map(({ item }) => item.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((itemId) => selectedItemIds.includes(itemId));
   useEffect(() => {
@@ -620,9 +624,9 @@ export function StockOrderDetailView({ id }: { id: string }) {
     return options;
   }
   async function openBatchReceipt() {
-    const eligible = selectedItems.filter((item) => item.received_quantity < item.quantity);
+    const eligible = receivableItems;
     if (busy || !eligible.length || hasUnsavedQuantity) {
-      setError(hasUnsavedQuantity ? "请等待数量自动保存后再开始批量登记" : "请先勾选尚未交货代且仍有未回货数量的产品项");
+      setError(hasUnsavedQuantity ? "请等待数量自动保存后再开始批量登记" : "请先勾选仍有未回货数量的产品项");
       return;
     }
     if (eligible.length > 500) { setError("单批最多可登记500项产品，请分批操作；每批仍会原子提交，不会部分入账。"); return; }
@@ -781,8 +785,14 @@ export function StockOrderDetailView({ id }: { id: string }) {
   async function runBatchProgress(stage: "RECEIVED" | "READY_TO_SHIP") {
     await saveQueue.current;
     if (hasUnsavedQuantity) { setError("还有未保存的数量或供应商编码，请确认自动保存完成后重试"); setBatchStage(null); return; }
+    if (stage === "READY_TO_SHIP" && preparableItems.length === 0) {
+      setError("所选产品已理货完成，或尚未全部回货，无需重复操作");
+      setBatchStage(null);
+      return;
+    }
     const success = await request(`/api/stock-orders/${id}/batch-progress`, "PATCH", {
-      stage, item_ids: selectedItemIds, expected_updated_at: orderVersion.current,
+      stage, item_ids: stage === "READY_TO_SHIP" ? preparableItems.map((item) => item.id) : selectedItemIds,
+      expected_updated_at: orderVersion.current,
     });
     if (success) setBatchStage(null);
   }
@@ -866,8 +876,6 @@ export function StockOrderDetailView({ id }: { id: string }) {
   const unshippedItems = items.filter((item) => item.shipped_quantity < item.quantity);
   const canShip = canExecute && data.shipment_feature_ready !== false && unshippedItems.length > 0 && unshippedItems.every((item) =>
     item.received_quantity === item.quantity && item.prepared_quantity === item.quantity);
-  const selectedShippable = selectedItems.length > 0 && selectedItems.every((item) =>
-    item.prepared_quantity > item.shipped_quantity);
   const singleReceiptItemId = batchReceiptDraft?.length && batchReceiptDraft.every((line) => line.itemId === batchReceiptDraft[0].itemId)
     ? batchReceiptDraft[0].itemId : null;
   const singleReceiptItem = items.find((item) => item.id === singleReceiptItemId);
@@ -977,8 +985,8 @@ export function StockOrderDetailView({ id }: { id: string }) {
             </div> : null}
             {canViewProcurement ? <section className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-100 bg-amber-50/60 px-3 py-2.5 text-sm" aria-label="采购金额汇总">
               <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                <span className="font-medium text-slate-700">{missingProcurementCount ? "已录行参考采购金额" : "备货行参考采购金额"}：<strong className="text-amber-900">¥{procurementTotal.toFixed(2)}</strong></span>
-                <span className="font-medium text-slate-700">成本差价总额：<strong className={costDifferenceTotal !== null && costDifferenceTotal < 0 ? "text-rose-700" : "text-emerald-800"}>{costDifferenceTotal === null ? "待全部核价" : `¥${costDifferenceTotal.toFixed(2)}`}</strong></span>
+                <span className="font-medium text-slate-700">{missingProcurementCount ? "已录行参考采购金额" : "备货行参考采购金额"}：<strong className="text-amber-900">CNY {procurementTotal.toFixed(2)}</strong></span>
+                <span className="font-medium text-slate-700">成本差价总额：<strong className={costDifferenceTotal !== null && costDifferenceTotal < 0 ? "text-rose-700" : "text-emerald-800"}>{costDifferenceTotal === null ? "待全部核价" : `CNY ${costDifferenceTotal.toFixed(2)}`}</strong></span>
                 {missingProcurementCount ? <span className="text-xs text-amber-800">还有 {missingProcurementCount} 项未录采购价，当前采购金额为已录部分小计，差价待全部核价后计算</span> : null}
                 <span className="text-xs text-slate-600">差价总额 =（PI 成本单价 − 采购单价）× 数量后汇总</span>
                 {data.receipts?.length ? <span className="text-xs text-slate-600">已回货部分的正式应付以各张送货单的产品分配金额为准。</span> : null}
@@ -1142,7 +1150,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                 });
                 if (saved) setActualCostDraft(null);
               }}>
-                <p>第 {actualCostDraft.item.line_number} 项 · 销售成本价 {actualCostDraft.item.estimated_unit_cost_cny == null ? "未留存" : `¥${Number(actualCostDraft.item.estimated_unit_cost_cny).toFixed(2)}`}</p>
+                <p>第 {actualCostDraft.item.line_number} 项 · 销售成本价 {actualCostDraft.item.estimated_unit_cost_cny == null ? "未留存" : `CNY ${Number(actualCostDraft.item.estimated_unit_cost_cny).toFixed(2)}`}</p>
                 <label className="block">PI 行参考成本（CNY/件）<input inputMode="decimal" value={actualCostDraft.value} onChange={(event) => setActualCostDraft((current) => current ? { ...current, value: event.target.value } : null)} className="mt-1 block h-10 w-full rounded border px-3" required /></label>
                 <label className="block">修改原因<input value={actualCostDraft.reason} onChange={(event) => setActualCostDraft((current) => current ? { ...current, reason: event.target.value } : null)} maxLength={500} minLength={2} className="mt-1 block h-10 w-full rounded border px-3" required /></label>
                 {error ? <p role="alert" className="text-rose-700">{error}</p> : null}
@@ -1190,13 +1198,13 @@ export function StockOrderDetailView({ id }: { id: string }) {
             <p className="mt-1 text-slate-600">登记回货时记录实际数量、供应商与采购价；送货单号可后补。纸单核对须补齐真实单号及凭证，实际已付款可先登记并保留待补事项；理货数量可自动保存。</p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <input value={progressNote} onChange={(event) => setProgressNote(event.target.value)} maxLength={1000} aria-label="本次仓库进度操作说明" placeholder="本次操作说明：数量更正原因或货代交接信息" className="h-10 min-w-64 flex-1 rounded-lg border bg-white px-3"/>
-              <button disabled={busy || hasUnsavedQuantity || selectedItems.every((item) => item.received_quantity >= item.quantity)} onClick={() => void openBatchReceipt()} className="h-10 rounded-lg border border-cyan-300 bg-white px-4 font-medium text-cyan-800 disabled:opacity-40">选中 {selectedItems.filter((item) => item.received_quantity < item.quantity).length} 项批量登记回货</button>
+              <button disabled={busy || hasUnsavedQuantity || receivableItems.length === 0} onClick={() => void openBatchReceipt()} className="h-10 rounded-lg border border-cyan-300 bg-white px-4 font-medium text-cyan-800 disabled:opacity-40">选中 {receivableItems.length} 项批量登记回货</button>
               <button disabled={busy || hasUnsavedQuantity || startableItems.length === 0} onClick={() => void runProgress("START", startableItems)} className="h-10 rounded-lg border border-blue-300 bg-white px-4 text-blue-800 disabled:opacity-40">选中 {startableItems.length} 项开始采购</button>
-              <button disabled={busy || hasUnsavedQuantity || selectedItems.length === 0 || selectedItems.some((item) => item.received_quantity !== item.quantity)} onClick={() => setBatchStage("READY_TO_SHIP")} className="h-10 rounded-lg border border-violet-300 bg-white px-4 text-violet-800 disabled:opacity-40">选中 {selectedItems.length} 项标记理货完成</button>
-              <button disabled={busy || hasUnsavedQuantity || data.shipment_feature_ready === false || !selectedShippable} onClick={() => openShipment(selectedItems)} className="h-10 rounded-lg border border-emerald-300 bg-white px-4 font-medium text-emerald-800 disabled:opacity-40">选中 {selectedItems.length} 项指定数量交货代</button>
+              <button disabled={busy || hasUnsavedQuantity || preparableItems.length === 0} onClick={() => setBatchStage("READY_TO_SHIP")} className="h-10 rounded-lg border border-violet-300 bg-white px-4 text-violet-800 disabled:opacity-40">选中 {preparableItems.length} 项标记理货完成</button>
+              <button disabled={busy || hasUnsavedQuantity || data.shipment_feature_ready === false || shippableItems.length === 0} onClick={() => openShipment(shippableItems)} className="h-10 rounded-lg border border-emerald-300 bg-white px-4 font-medium text-emerald-800 disabled:opacity-40">选中 {shippableItems.length} 项指定数量交货代</button>
               <button disabled={busy || hasUnsavedQuantity || !canShip} onClick={() => openShipment(unshippedItems)} className="h-10 rounded-lg bg-emerald-600 px-4 font-medium text-white disabled:opacity-40">{stockProgress.shipped_units ? "剩余产品交货代" : "整单交货代"}</button>
             </div>
-            {selectedItems.length ? <p className="mt-2 text-xs text-blue-800">已选择 {selectedItems.length} 项；在交货确认窗口逐项填写本次件数，可分批交接同一产品。批量理货不会自动发货。</p> : null}
+            {selectedItems.length ? <p className="mt-2 text-xs text-blue-800">已选择 {selectedItems.length} 项；各操作只处理按钮标出的符合条件项目，已完成或尚不符合条件的项目会跳过。交货确认时逐项填写本次件数，可分批交接同一产品；批量理货不会自动发货。</p> : null}
             {data.shipment_feature_ready === false ? <p role="status" className="mt-2 text-xs text-amber-800">交货代费用记录尚未就绪，暂不可发货；采购、回货和理货操作不受影响。</p> : null}
             {!canShip ? <p className="mt-2 text-xs text-slate-500">“剩余产品交货代”需全部剩余件数已理货；分批交接请选择已理货的产品项并指定件数。</p> : null}
           </section> : null}
@@ -1325,7 +1333,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
               </div> : null}
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full min-w-[1080px] text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600"><tr><th className="px-2 py-2">产品项</th><th className="px-2 py-2">剩余未回</th><th className="px-2 py-2">本次回货数量 *</th><th className="px-2 py-2">供应商代码 *</th><th className="px-2 py-2">送货单号（可后补）</th><th className="px-2 py-2">送货日期 *</th><th className="px-2 py-2">采购单价 ¥/件 *</th><th className="px-2 py-2">操作</th></tr></thead>
+                  <thead className="bg-slate-50 text-slate-600"><tr><th className="px-2 py-2">产品项</th><th className="px-2 py-2">剩余未回</th><th className="px-2 py-2">本次回货数量 *</th><th className="px-2 py-2">供应商代码 *</th><th className="px-2 py-2">送货单号（可后补）</th><th className="px-2 py-2">送货日期 *</th><th className="px-2 py-2">采购单价 CNY /件 *</th><th className="px-2 py-2">操作</th></tr></thead>
                   <tbody>{batchReceiptDraft.map((line) => {
                     const item = items.find((row) => row.id === line.itemId);
                     const supplier = matchActiveSupplierCode(supplierOptions, line.supplierCode);
@@ -1410,7 +1418,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
           </AppDialog>
           <AppDialog open={historicalExpenseDraft !== null} title="核对更正费用" description="原记录保留审计轨迹；包装费更正为正数时必须核对并绑定本备货单真实供应商送货单。" onClose={() => { if (!busy) { setHistoricalExpenseDraft(null); setError(""); } }}>
             {historicalExpenseDraft ? <form onSubmit={(event) => { event.preventDefault(); void correctHistoricalExpense(); }} className="space-y-3 text-sm">
-              <p>费用类型：{historicalExpenseDraft.type === "PACKAGING" ? "包装费用" : historicalExpenseDraft.type === "SHIPPING" ? "出货费用" : "其他费用"} · 当前 ¥{historicalExpenseDraft.expected}</p>
+              <p>费用类型：{historicalExpenseDraft.type === "PACKAGING" ? "包装费用" : historicalExpenseDraft.type === "SHIPPING" ? "出货费用" : "其他费用"} · 当前 CNY {historicalExpenseDraft.expected}</p>
               <label className="block">核实后金额（CNY）<input required inputMode="decimal" value={historicalExpenseDraft.amount} onChange={(event) => setHistoricalExpenseDraft((current) => current && { ...current, amount: event.target.value })} className="mt-1 h-10 w-full rounded border px-3"/></label>
               {historicalExpenseDraft.type === "PACKAGING" && Number(historicalExpenseDraft.amount) > 0 ? <div className="space-y-3 rounded-lg border p-3">
                 <label className="block">已关联供应商（必填）<AppSelect required forceSearch value={historicalExpenseDraft.supplierCode} onChange={(event) => setHistoricalExpenseDraft((current) => current && { ...current, supplierCode: event.target.value, noteId: "" })} className="mt-1 h-10 w-full"><option value="">请选择供应商</option>{[...new Set((data?.delivery_notes || []).filter((note) => !note.number_pending).map((note) => note.supplier_code))].filter(Boolean).map((code) => <option key={code} value={code}>{code}</option>)}</AppSelect></label>
@@ -1422,7 +1430,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
             </form> : null}
           </AppDialog>
           <ConfirmDialog open={batchStage !== null} title="确认选中产品已完成理货？"
-            description={`仅将选中 ${selectedItems.length} 项的理货完成数更新至订购数。所有回货必须已逐项关联供应商及送货单；此操作不会补录回货。`}
+            description={`仅将选中且已回齐、尚未理货完成的 ${preparableItems.length} 项更新至订购数；其他已选项目会跳过。所有回货必须已逐项关联供应商及送货单；此操作不会补录回货。`}
             confirmLabel="确认更新实物进度" busy={busy} onCancel={() => { if (!busy) setBatchStage(null); }} onConfirm={() => { if (batchStage) void runBatchProgress(batchStage); }}/>
           {data.can_prepare ? (
             <section className="mx-5 mb-5 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
@@ -1512,16 +1520,16 @@ export function StockOrderDetailView({ id }: { id: string }) {
               const amount = Number(correction?.revised_cny ?? entry.amount_cny);
               const noteId = correction ? correction.delivery_note_id : entry.delivery_note_id;
               const note = (data.delivery_notes || []).find((row) => row.id === noteId);
-              return <div key={entry.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border bg-white px-3 py-2"><span>{entry.expense_type === "PACKAGING" ? "包装费用" : entry.expense_type === "SHIPPING" ? "出货费用" : correction?.expense_item || entry.expense_item || "其他费用"}<small className="ml-2 text-slate-500">{entry.expense_type === "PACKAGING" && amount > 0 ? `供应商 ${note?.supplier_code || "已关联"} · 送货单 ${note?.note_number || "已关联"}` : "公司费用"}</small>{correction?.description || entry.description ? <small className="mt-1 block text-slate-500">{correction?.description || entry.description}</small> : null}{correction ? <small className="ml-2 text-slate-500" title={correction.reason}>已更正</small> : null}</span><span className="flex items-center gap-3 tabular-nums">¥{amount.toFixed(2)}{data.can_record_expense ? <button type="button" disabled={busy} onClick={() => openEntryExpense(entry)} className="text-blue-700 hover:underline">核对更正</button> : null}</span></div>;
+              return <div key={entry.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border bg-white px-3 py-2"><span>{entry.expense_type === "PACKAGING" ? "包装费用" : entry.expense_type === "SHIPPING" ? "出货费用" : correction?.expense_item || entry.expense_item || "其他费用"}<small className="ml-2 text-slate-500">{entry.expense_type === "PACKAGING" && amount > 0 ? `供应商 ${note?.supplier_code || "已关联"} · 送货单 ${note?.note_number || "已关联"}` : "公司费用"}</small>{correction?.description || entry.description ? <small className="mt-1 block text-slate-500">{correction?.description || entry.description}</small> : null}{correction ? <small className="ml-2 text-slate-500" title={correction.reason}>已更正</small> : null}</span><span className="flex items-center gap-3 tabular-nums">CNY {amount.toFixed(2)}{data.can_record_expense ? <button type="button" disabled={busy} onClick={() => openEntryExpense(entry)} className="text-blue-700 hover:underline">核对更正</button> : null}</span></div>;
             })}</div> : null}
           </section> : null}
           {data.expenses ? (
             <section className="mx-5 mb-5 rounded-xl border bg-slate-50 p-4 text-sm">
               <h2 className="font-semibold">费用汇总（CNY）</h2>
               <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-slate-700">
-                <span>包装费用：¥{Number(data.expenses.packaging_cost_cny).toFixed(2)}</span>
-                <span>出货费用：¥{Number(data.expenses.shipping_expenses_cny).toFixed(2)}</span>
-                <span>其他费用：¥{Number(data.expenses.procurement_expenses_cny).toFixed(2)}</span>
+                <span>包装费用：CNY {Number(data.expenses.packaging_cost_cny).toFixed(2)}</span>
+                <span>出货费用：CNY {Number(data.expenses.shipping_expenses_cny).toFixed(2)}</span>
+                <span>其他费用：CNY {Number(data.expenses.procurement_expenses_cny).toFixed(2)}</span>
               </div>
               {data.shipments?.length ? <div className="mt-3 space-y-2 border-t pt-3"><h3 className="font-medium">交货代记录与历史费用</h3>{data.shipments.map((shipment) => <div key={shipment.id} className="rounded-lg border bg-white p-3">
                 <p className="font-medium">{new Date(shipment.created_at).toLocaleString("zh-CN")} · {shipment.item_ids.length} 项{shipment.shipment_lines ? `、${shipment.shipment_lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0)} 件` : "完整产品行（历史）"}</p>
@@ -1530,7 +1538,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                 <div className="mt-2 flex flex-wrap gap-3 text-xs">{([["PACKAGING", "包装费用", shipment.packaging_cost_cny], ["SHIPPING", "出货费用", shipment.shipping_expenses_cny], ["OTHER", "其他费用", shipment.procurement_expenses_cny]] as const).map(([type, label, original]) => {
                   const current = latestShipmentExpense(shipment.id, type, Number(original));
                   const note = (data.delivery_notes || []).find((row) => row.id === current.correction?.delivery_note_id);
-                  return <div key={type} className="rounded border px-2 py-1">{label} ¥{current.amount.toFixed(2)}{type === "PACKAGING" && current.amount > 0 ? <span className={note ? "ml-1 text-emerald-700" : "ml-1 text-amber-700"}>{note ? `已核对 ${note.supplier_code} · ${note.note_number}` : "历史金额待核归属"}</span> : null}{current.correction ? <span className="ml-1 text-slate-500" title={current.correction.reason}>已更正</span> : null}{data.can_record_expense && (current.amount > 0 || current.correction) ? <button type="button" disabled={busy} onClick={() => openHistoricalExpense(shipment.id, type, Number(original))} className="ml-2 text-blue-700 hover:underline">核对更正</button> : null}</div>;
+                  return <div key={type} className="rounded border px-2 py-1">{label} CNY {current.amount.toFixed(2)}{type === "PACKAGING" && current.amount > 0 ? <span className={note ? "ml-1 text-emerald-700" : "ml-1 text-amber-700"}>{note ? `已核对 ${note.supplier_code} · ${note.note_number}` : "历史金额待核归属"}</span> : null}{current.correction ? <span className="ml-1 text-slate-500" title={current.correction.reason}>已更正</span> : null}{data.can_record_expense && (current.amount > 0 || current.correction) ? <button type="button" disabled={busy} onClick={() => openHistoricalExpense(shipment.id, type, Number(original))} className="ml-2 text-blue-700 hover:underline">核对更正</button> : null}</div>;
                 })}</div>
               </div>)}</div> : null}
             </section>

@@ -44,7 +44,7 @@ type SortDirection = "asc" | "desc";
 function SortButton({ label, active, direction, onClick }: { label: string; active: boolean; direction: SortDirection; onClick: () => void }) {
   return <button type="button" onClick={onClick} aria-label={`${label}，${active ? direction === "asc" ? "升序，点击改为降序" : "降序，点击改为升序" : "点击升序排列"}`} className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-slate-600 hover:text-blue-700">{label}<span aria-hidden="true" className={active ? "text-blue-700" : "text-slate-400"}>{active ? direction === "asc" ? "↑" : "↓" : "↕"}</span></button>;
 }
-const money = (value: number) => `${Number(value || 0) < 0 ? "−" : ""}¥${Math.abs(Number(value || 0)).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (value: number) => `${Number(value || 0) < 0 ? "−" : ""}CNY ${Math.abs(Number(value || 0)).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 function SummaryMetric({ label, value, loading, hint, onClick, selected = false, tone = "text-slate-900" }: {
   label: string; value: string; loading: boolean; hint: string; onClick: () => void; selected?: boolean; tone?: string;
 }) {

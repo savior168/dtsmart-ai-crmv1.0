@@ -11,7 +11,7 @@ type Summary = { note_count: number; supplier_count: number; quantity: number; a
 type Note = { id: string; note_number?: string | null; supplier_name?: string | null; document_date?: string | null; allocated_cny?: number | null; paid_cny?: number | null; unpaid_cny?: number | null };
 type SupplierOption = { supplier_id: string; system_code: string; supplier_name: string | null };
 type Report = { summary: Summary; notes: Note[] };
-const money = (value: number | null | undefined) => `¥${Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (value: number | null | undefined) => `CNY ${Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function FinanceReportsView({ canViewReconciliation }: { canViewReconciliation: boolean }) {
   const [initial] = useState(() => businessDatePreset("month"));
