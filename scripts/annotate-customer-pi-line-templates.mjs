@@ -1,5 +1,15 @@
 import { FileBlob, SpreadsheetFile } from "@oai/artifact-tool";
 
+if (process.argv.includes("--pi-whole-only")) {
+  const wholePath = "assets/templates/PI_Whole_Order_Import_Template.xlsx";
+  const whole = await SpreadsheetFile.importXlsx(await FileBlob.load(wholePath));
+  whole.worksheets.getItem("PI产品明细").getRange("F1").values = [["产品质量/描述补充（展示给后端）"]];
+  whole.recalculate();
+  await (await SpreadsheetFile.exportXlsx(whole)).save(wholePath);
+  process.exit(0);
+}
+
+if (!process.argv.includes("--pi-line-only")) {
 const customer = await SpreadsheetFile.importXlsx(await FileBlob.load("assets/templates/Customer_Import_Template.xlsx"));
 const customerData = customer.worksheets.getItem("客户导入模板");
 const customerHelp = customer.worksheets.add("填写说明");
@@ -25,14 +35,17 @@ customerHelp.getRange("A3:B11").format.rowHeight = 35;
 customerData.getRange("A1:C1").format.font = { name: "Arial", size: 10, bold: true, color: "#B91C1C" };
 customer.recalculate();
 await (await SpreadsheetFile.exportXlsx(customer)).save("assets/templates/Customer_Import_Template.xlsx");
+}
 
 const line = await SpreadsheetFile.importXlsx(await FileBlob.load("public/templates/pi-line-import-template.xlsx"));
-const lineHelp = line.worksheets.add("填写说明");
+const lineData = line.worksheets.getItem("PI产品明细");
+lineData.getRange("F1").values = [["成本单价（CNY） *"]];
+const lineHelp = line.worksheets.items.find((sheet) => sheet.name === "填写说明") || line.worksheets.add("填写说明");
 lineHelp.showGridLines = false;
-lineHelp.getRange("A1:B1").values = [["PI产品明细导入说明", "只填写第一张“产品明细”表；本页不导入"]];
+lineHelp.getRange("A1:B1").values = [["PI产品明细导入说明", "只填写第一张“PI产品明细”表；本页不导入"]];
 lineHelp.getRange("A3:B8").values = [
   ["必填", "产品类型、品牌、型号、质量、成本单价（CNY）、销售单价（CNY）及正整数数量。红色 * 已在数据页标记。"],
-  ["选填", "产品描述、产品质量/描述中文、理货要求和销售备注；留空不自动拼接其他字段。"],
+  ["选填", "本简版模板的产品描述可留空；如需填写后端补充描述、理货要求或销售备注，请在页面编辑或使用整单模板。"],
   ["自动计算", "销售金额＝人民币销售单价×数量；总利润＝（人民币销售单价－成本单价）×数量；利润率＝总利润÷销售金额。无需手填公式列。"],
   ["币种", "导入及粘贴只需录入 CNY 成本与售价；先在 PI 页面设置付款币种及汇率，系统自动换算另一币种。"],
   ["校验", "销售单价必须高于成本；金额最多两位小数；每张 PI 最多 500 条明细。"],

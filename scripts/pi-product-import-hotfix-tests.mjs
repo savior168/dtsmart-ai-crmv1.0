@@ -5,7 +5,7 @@ import { QUOTE_CURRENCY_CODES } from "../lib/currencies.ts";
 import { derivePiCnyRate, detectPiPaymentCurrency, hasPiProductHeader, parsePiClipboardTsv, parsePiProductRows } from "../lib/pi-product-import.ts";
 
 const template = XLSX.readFile("public/templates/pi-line-import-template.xlsx");
-assert.deepEqual(template.SheetNames, ["PI产品明细"]);
+assert.deepEqual(template.SheetNames, ["PI产品明细", "填写说明"]);
 const sheet = template.Sheets["PI产品明细"];
 const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", raw: false });
 assert.equal(sheet["!ref"], "A1:H501");

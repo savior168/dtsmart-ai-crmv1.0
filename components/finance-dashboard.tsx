@@ -12,7 +12,7 @@ function currentMonthRange() {
   return { from: date(1), to: date(now.getDate()) };
 }
 
-const amount = (value: number) => `¥${Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const amount = (value: number) => `CNY ${Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function FinanceDashboard({ canViewReconciliation, canViewSuppliers, canViewNotifications }: { canViewReconciliation: boolean; canViewSuppliers: boolean; canViewNotifications: boolean }) {
   const [summary, setSummary] = useState<Summary | null>(null);

@@ -212,7 +212,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
           </span>)}</div> : null}
         <div className="max-h-[50vh] overflow-auto rounded-lg border border-slate-200">
           <table className="w-full min-w-[2050px] text-left text-xs">
-            <thead className="bg-slate-50/70"><tr>{["序号", "产品类型 *", "产品品牌 *", "产品型号 *", "产品质量 *", "产品描述", "产品质量/描述中文（展示给后端）", "成本单价（CNY） *", "销售单价（¥） *", ...(currency !== "CNY" ? [`销售单价（${currency || "付款币种"}）`] : []), "数量 *", "销售金额（¥）", ...(currency !== "CNY" ? [`销售金额（${currency || "付款币种"}）`] : []), "总利润（¥）", "利润率", "理货要求", "销售备注", "操作"].map((head) => <th key={head} className="whitespace-nowrap px-2 py-3 font-medium">{head}</th>)}</tr></thead>
+            <thead className="bg-slate-50/70"><tr>{["序号", "产品类型 *", "产品品牌 *", "产品型号 *", "产品质量 *", "产品描述", "产品质量/描述补充（展示给后端）", "成本单价（CNY） *", "销售单价（CNY） *", ...(currency !== "CNY" ? [`销售单价（${currency || "付款币种"}）`] : []), "数量 *", "销售金额（CNY）", ...(currency !== "CNY" ? [`销售金额（${currency || "付款币种"}）`] : []), "总利润（CNY）", "利润率", "理货要求", "销售备注", "操作"].map((head) => <th key={head} className="whitespace-nowrap px-2 py-3 font-medium">{head}</th>)}</tr></thead>
             <tbody>{draft.map((row, index) => {
               const isLocked = locked.has(row.id);
               const isExisting = row.line_number !== null;
@@ -235,14 +235,14 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
               const textCell = (key: "item_name" | "brand" | "model" | "quality" | "description" | "description_zh", label: string, optional = false) => <td key={key} className="px-1.5 py-1.5"><input aria-label={`第${index + 1}行${label}`} disabled={isLocked || isExisting} required={!optional} value={String(row[key] || "")} onChange={(event) => edit(index, key, event.target.value)} className={`${inputClass} w-36`} /></td>;
               return <tr key={row.id} className={`border-t align-middle ${isLocked ? "border-slate-100 bg-slate-50" : isAdded ? "border-emerald-200 bg-emerald-50/70" : isChanged ? "border-amber-200 bg-amber-50/70" : "border-slate-100"}`}>
                 <td className="whitespace-nowrap px-2 py-1.5">{row.line_number || index + 1}{isLocked ? <span className="mt-1 block text-[11px] text-slate-500">已交货代·锁定</span> : isAdded ? <span className="mt-1 block font-medium text-emerald-700">新增</span> : isChanged ? <span className="mt-1 block font-medium text-amber-700">已修改</span> : null}</td>
-                {textCell("item_name", "产品类型")}{textCell("brand", "产品品牌")}{textCell("model", "产品型号")}{textCell("quality", "产品质量")}{textCell("description", "产品描述", true)}{textCell("description_zh", "产品质量/描述中文（展示给后端）", true)}
+                {textCell("item_name", "产品类型")}{textCell("brand", "产品品牌")}{textCell("model", "产品型号")}{textCell("quality", "产品质量")}{textCell("description", "产品描述", true)}{textCell("description_zh", "产品质量/描述补充（展示给后端）", true)}
                 <td className="px-1.5 py-1.5"><input disabled={isLocked} aria-label={`第${index + 1}行成本单价（CNY）`} type="number" min="0" step="0.01" value={Number(row.estimated_unit_cost_cny)} onChange={(event) => edit(index, "estimated_unit_cost_cny", Number(event.target.value))} className={`${inputClass} w-28 ${costChanged ? "border-amber-400 !bg-amber-50" : ""}`} /></td>
                 <td className="px-1.5 py-1.5"><input disabled={isLocked} aria-label={`第${index + 1}行销售单价（CNY）`} type="number" min="0" step="0.01" value={Number(row.unit_price_cny)} onChange={(event) => edit(index, "unit_price_cny", Number(event.target.value))} className={`${inputClass} w-28 ${saleChanged ? "border-amber-400 !bg-amber-50" : ""}`} /></td>
                 {currency !== "CNY" ? <td className="whitespace-nowrap px-2 py-1.5">{currency} {paymentPrice.toFixed(2)}</td> : null}
                 <td className="px-1.5 py-1.5"><input disabled={isLocked} aria-label={`第${index + 1}行数量`} type="number" min={minQuantity} step="1" value={qty} onChange={(event) => edit(index, "quantity", Number(event.target.value))} className={`${inputClass} w-20 ${quantityChanged ? "border-amber-400 !bg-amber-50" : ""}`} />{isExisting && (received || prepared) ? <span className="mt-1 block max-w-28 text-[10px] leading-4 text-amber-700">回货 {received} · 理货 {prepared}；最少 {minQuantity}</span> : null}</td>
-                <td className="whitespace-nowrap px-2 py-1.5 font-medium">¥{(sale * qty).toFixed(2)}</td>
+                <td className="whitespace-nowrap px-2 py-1.5 font-medium">CNY {(sale * qty).toFixed(2)}</td>
                 {currency !== "CNY" ? <td className="whitespace-nowrap px-2 py-1.5 font-medium text-blue-700">{currency} {(paymentPrice * qty).toFixed(2)}</td> : null}
-                <td className="whitespace-nowrap px-2 py-1.5">¥{((sale - cost) * qty).toFixed(2)}</td>
+                <td className="whitespace-nowrap px-2 py-1.5">CNY {((sale - cost) * qty).toFixed(2)}</td>
                 <td className="whitespace-nowrap px-2 py-1.5">{sale > 0 ? `${((sale - cost) / sale * 100).toFixed(2)}%` : "—"}</td>
                 <td className="min-w-56 px-1.5 py-1.5"><input disabled={isLocked || isExisting || Boolean(pendingSubmissionId)} aria-label={`第${index + 1}行理货要求`} value={row.preparation_requirement || ""} onChange={(event) => edit(index, "preparation_requirement", event.target.value)} className={`${inputClass} w-52`} />
                   {isAdded ? <div className="mt-1 max-w-52 text-[11px]"><label className="cursor-pointer text-blue-700">＋ 上传理货图片<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={Boolean(pendingSubmissionId && !resumingPendingImages)} onChange={(event) => { selectImages(row.id, event.target.files); event.target.value = ""; }} className="sr-only" /></label>
@@ -259,8 +259,11 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
             item_name: "", brand: "", model: "", quality: "", description: "", description_zh: "", preparation_requirement: "", internal_note: "", quantity: 1, unit_price_cny: 0, unit_price_payment: 0, estimated_unit_cost_cny: 0 }])} className="rounded-lg border border-blue-300 px-3 py-2 text-blue-700 disabled:opacity-50">＋ 添加产品</button>
           </div>
           <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 text-sm" aria-live="polite">
-            <span>产品总金额（RMB）：<strong>¥{draft.reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_price_cny || 0), 0).toFixed(2)}</strong></span>
-            <span>产品总利润（RMB）：<strong>¥{draft.reduce((sum, row) => sum + Number(row.quantity || 0) * (Number(row.unit_price_cny || 0) - Number(row.estimated_unit_cost_cny || 0)), 0).toFixed(2)}</strong></span>
+            <span>产品总数量：<strong>{draft.reduce((sum, row) => sum + Number(row.quantity || 0), 0)} 件</strong></span>
+            <span>产品销售额：<strong>CNY {draft.reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_price_cny || 0), 0).toFixed(2)}</strong></span>
+            <span>产品总成本（暂估）：<strong>CNY {draft.reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.estimated_unit_cost_cny || 0), 0).toFixed(2)}</strong></span>
+            <span>产品总利润（暂估）：<strong>CNY {draft.reduce((sum, row) => sum + Number(row.quantity || 0) * (Number(row.unit_price_cny || 0) - Number(row.estimated_unit_cost_cny || 0)), 0).toFixed(2)}</strong></span>
+            <span>产品总利润率（暂估）：<strong>{draft.reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_price_cny || 0), 0) > 0 ? `${(draft.reduce((sum, row) => sum + Number(row.quantity || 0) * (Number(row.unit_price_cny || 0) - Number(row.estimated_unit_cost_cny || 0)), 0) / draft.reduce((sum, row) => sum + Number(row.quantity || 0) * Number(row.unit_price_cny || 0), 0) * 100).toFixed(2)}%` : "—"}</strong></span>
           </div>
         </div>
         {false ? <div className="hidden">
@@ -268,7 +271,7 @@ export function PiAmendmentSalesPanel({ orderId, revision, items, progress, amen
           <div className="mb-2 flex justify-between"><b>{row.line_number ? `原第 ${row.line_number} 项` : "新增产品"}{locked.has(row.id) ? " · 已交货代，锁定" : ""}</b>
             {!locked.has(row.id) ? <button type="button" onClick={() => setDraft((current) => current?.filter((_, rowIndex) => rowIndex !== index) || null)} className="text-rose-700">删除此项</button> : null}</div>
           <div className="grid gap-2 md:grid-cols-4">{(["item_name","brand","model","quality","description","description_zh","preparation_requirement","internal_note","quantity","unit_price_cny","estimated_unit_cost_cny"] as const).map((key) => <label key={key} className="text-xs text-slate-600">
-            {({ item_name: "产品类型", brand: "品牌", model: "型号", quality: "质量", description: "产品描述", description_zh: "仓库中文规格", preparation_requirement: "理货要求", internal_note: "内部备注", quantity: "数量", unit_price_cny: "售价 ¥/件", estimated_unit_cost_cny: "销售成本 ¥/件" })[key]}
+            {({ item_name: "产品类型", brand: "品牌", model: "型号", quality: "质量", description: "产品描述", description_zh: "后端补充规格", preparation_requirement: "理货要求", internal_note: "内部备注", quantity: "数量", unit_price_cny: "售价（CNY/件）", estimated_unit_cost_cny: "销售成本（CNY/件）" })[key]}
             <input disabled={locked.has(row.id)} required={!(["description","description_zh","preparation_requirement","internal_note"] as string[]).includes(key)}
               type={["quantity","unit_price_cny","estimated_unit_cost_cny"].includes(key) ? "number" : "text"}
               step={key === "quantity" ? "1" : "0.01"} min={["quantity","unit_price_cny","estimated_unit_cost_cny"].includes(key) ? key === "quantity" ? "1" : "0" : undefined}

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const migration = readFileSync(new URL(
   "../supabase/migrations/20261124113000_receipt_source_pricing.sql", import.meta.url), "utf8");
 const atomicPricingMigration = readFileSync(new URL(
-  "../supabase/migrations/20261124174500_atomic_supplier_receipt_price_correction.sql", import.meta.url), "utf8");
+  "../supabase/migrations/20261124100706_atomic_supplier_receipt_price_correction.sql", import.meta.url), "utf8");
 const route = readFileSync(new URL(
   "../app/api/stock-orders/[id]/receipts/source-correction/route.ts", import.meta.url), "utf8");
 const pricingRoute = readFileSync(new URL(

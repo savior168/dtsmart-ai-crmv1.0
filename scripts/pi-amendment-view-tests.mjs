@@ -6,8 +6,17 @@ import { latestAppliedPiAmendmentHighlights } from "../lib/orders/pi-amendment-h
 const amendmentUi = readFileSync(new URL("../components/pi-amendment-panels.tsx", import.meta.url), "utf8");
 const orderFormUi = readFileSync(new URL("../components/pi-order-form.tsx", import.meta.url), "utf8");
 const orderDetailUi = readFileSync(new URL("../components/order-detail-view.tsx", import.meta.url), "utf8");
-assert.match(orderDetailUi, /quality_en: item\.quality_en \|\| ""[\s\S]*description_en: item\.description_en \|\| ""/,
-  "PI变更载荷必须保留既有产品的英文质量和描述，避免数据库误判已交货代行被修改");
+const notificationMigration = readFileSync(new URL("../supabase/migrations/20261125095500_pi_amendment_notification_context.sql", import.meta.url), "utf8");
+assert.match(orderDetailUi, /quality_en: item\.quality_en[\s\S]*description_en: item\.description_en[\s\S]*preparation_requirement: item\.preparation_requirement[\s\S]*internal_note: item\.internal_note/,
+  "PI变更载荷必须原样保留可选字段的 NULL，避免数据库误判已交货代行被修改");
+assert.match(notificationMigration, /warehouse_reference_number[\s\S]*stock\.stock_number[\s\S]*jsonb_to_recordset\(p_items\)/,
+  "仓库待确认通知应包含用户使用的 PI 编号、备货单编号和新增项数");
+assert.match(notificationMigration, /decide_direct_pi_amendment[\s\S]*已生效并同步备货单/,
+  "变更结果通知应标明备货单同步状态");
+assert.match(notificationMigration, /request product field declarations drifted[\s\S]*proposed\.quality_en[\s\S]*proposed\.description_en/,
+  "PI变更申请须比较英文质量与描述，不能误报无变化");
+assert.match(notificationMigration, /decision product field declarations drifted[\s\S]*quality_en=nullif[\s\S]*description_en=nullif[\s\S]*new PI English columns drifted[\s\S]*new PI English values drifted/,
+  "PI变更确认须保留原有及新增产品的英文质量与描述");
 for (const [name, source] of [["PI变更", amendmentUi], ["PI创建", orderFormUi]]) {
   assert.ok(source.includes('...(currency !== "CNY" ? [`销售单价（'), `${name}应仅在外币单据显示外币单价列`);
   assert.ok(source.includes('...(currency !== "CNY" ? [`销售金额（'), `${name}应仅在外币单据显示外币金额列`);

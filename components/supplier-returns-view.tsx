@@ -30,7 +30,7 @@ type ActionDraft = { action: Action; record: ReturnRecord; approve?: boolean; no
 type ReturnConfirmation = { payload: Record<string, unknown>; supplierCode: string; noteNumber: string;
   lines: { name: string; orderReferenceNumber: string | null; quantity: number; amount: number }[]; total: number; replacing: boolean };
 
-const currency = (amount: number) => `¥${Number(amount || 0).toFixed(2)}`;
+const currency = (amount: number) => `CNY ${Number(amount || 0).toFixed(2)}`;
 const statusText: Record<string, string> = {
   PENDING: "待财务确认货款", CREDITED: "已确认退货扣款", DISPUTED: "金额有争议",
   CANCELLED: "已撤回", REVERSAL_REQUESTED: "冲正待财务审批",

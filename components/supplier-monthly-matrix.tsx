@@ -11,7 +11,7 @@ const metrics: Array<{ key: ReconciliationMetric; label: string }> = [
   { key: "paid_cny", label: "财务已付" },
   { key: "unpaid_cny", label: "未付货款" },
 ];
-const formatMoney = (value: number) => `${value < 0 ? "−" : ""}¥${Math.abs(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const formatMoney = (value: number) => `${value < 0 ? "−" : ""}CNY ${Math.abs(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function SupplierMonthlyMatrix({ suppliers, monthly, metric, dateFrom, dateTo, supplierId, onMetricChange, onDrill }:
   { suppliers: Supplier[]; monthly: Month[]; metric: ReconciliationMetric; onMetricChange: (value: ReconciliationMetric) => void;

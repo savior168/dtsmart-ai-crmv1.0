@@ -40,7 +40,7 @@ function fieldFor(value: string): Field | null {
   if (/^(产品型号|models?)$/.test(key)) return "model";
   if (/^(产品质量|quality)$/.test(key)) return "quality";
   if (/^(产品描述|description)$/.test(key)) return "description";
-  if (key.startsWith("产品质量描述中文")) return "description_zh";
+  if (key.startsWith("产品质量描述中文") || key.startsWith("产品质量描述补充")) return "description_zh";
   if (/^(成本|成本单价(?:cny)?|unitcost(?:cny)?|purchasecost)$/.test(key)) return "cost";
   if (/^销售单价(?:[a-z]{3}|cny或[a-z]{3}|cny或付款币种)?$/.test(key) || /^(?:unitprice|price)(?:[a-z]{3})?$/.test(key)) return "price";
   if (/^(数量|quantity|qty)$/.test(key)) return "quantity";

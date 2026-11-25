@@ -22,7 +22,7 @@ type Detail = { opening: { as_of_date: string; balance_cny: number; explanation:
   has_more_adjustments: boolean };
 type Action = "OPENING" | "ADJUSTMENT" | "PAYMENT" | "ALLOCATE" | "REVERSE_ALLOCATION" | "REVERSE_PAYMENT";
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const money = (value: number) => `¥${Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (value: number) => `CNY ${Number(value || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const moneyInput = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
 
 export function SupplierAccountLedger({ canRecordPayment, selectedSupplierId, onLedgerChange, onSupplierOptions }: {

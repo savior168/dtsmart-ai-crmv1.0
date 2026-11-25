@@ -8,6 +8,13 @@ import { validPiMoney, validPiQuantity, validPiSellingPrice } from "../lib/pi-li
 import { batchExportFilename, customerExportFilename, dataExportFilename, documentExportFilename } from "../lib/export-file-name.ts";
 
 const read = (path) => readFileSync(path, "utf8");
+for (const path of [
+  "components/crm-dashboard.tsx", "components/finance-dashboard.tsx", "components/finance-reports-view.tsx",
+  "components/legacy-supplier-sources-view.tsx", "components/order-detail-view.tsx", "components/order-print-preview.tsx",
+  "components/pi-amendment-panels.tsx", "components/pi-exchange-rates.tsx", "components/pi-order-form.tsx",
+  "components/sales-reports-view.tsx", "components/stock-order-detail-view.tsx", "components/supplier-account-ledger.tsx",
+  "components/supplier-monthly-matrix.tsx", "components/supplier-reconciliation-view.tsx", "components/supplier-returns-view.tsx",
+]) assert.doesNotMatch(read(path), /[¥￥]|\bRMB\b/, `${path} 的金额展示须统一使用 CNY 币种代码`);
 const piDetailView = read("components/order-detail-view.tsx");
 const stockDetailView = read("components/stock-order-detail-view.tsx");
 assert.match(piDetailView, /销售单价（CNY）.*销售成本（CNY）.*销售毛利率/, "PI 人民币金额列应使用统一币种代码");
@@ -93,7 +100,11 @@ assert.match(shipmentMigration, /p_packaging_cost_cny is null[\s\S]*p_procuremen
 assert.match(shipmentMigration, /i\.prepared_quantity=i\.quantity[\s\S]*i\.shipped_quantity=0[\s\S]*selected_count<>cardinality\(p_item_ids\)/, "只允许将已完成理货且尚未交接的完整产品行发货");
 assert.match(read("app/api/stock-orders/[id]/ship/route.ts"), /requirePermission\("stock\.update"\)[\s\S]*record_stock_shipment/, "发货接口必须校验仓库权限并走受控事务");
 assert.match(read("app/api/stock-orders/[id]/progress/route.ts"), /action === "SHIP"\) throw/, "旧HTTP发货入口应提示刷新并禁止免费用发货");
-assert.match(read("components/stock-order-detail-view.tsx"), /onClick=\{\(\) => openShipment\(selectedItems\)\}[\s\S]*交货代/, "仓库应能选择完整产品行进入交货代费用确认流程");
+assert.match(read("components/stock-order-detail-view.tsx"), /onClick=\{\(\) => openShipment\(shippableItems\)\}[\s\S]*交货代/, "仓库只能将已理货且未交接的所选产品送入交货确认流程");
+assert.match(read("components/stock-order-detail-view.tsx"), /preparableItems = selectedItems\.filter[\s\S]*received_quantity === item\.quantity && item\.prepared_quantity < item\.quantity/, "批量理货只计算已回齐且尚未理货完成的产品");
+assert.match(read("components/stock-order-detail-view.tsx"), /item_ids: stage === "READY_TO_SHIP" \? preparableItems\.map/, "批量理货提交必须跳过已完成的所选产品");
+assert.match(read("components/stock-order-detail-view.tsx"), /disabled=\{busy \|\| hasUnsavedQuantity \|\| preparableItems\.length === 0\}[\s\S]*选中 \{preparableItems\.length\} 项标记理货完成/, "没有可理货项时按钮应禁用且显示零项，而不是重复提示已完成项");
+assert.match(read("components/stock-order-detail-view.tsx"), /shippableItems = selectedItems\.filter[\s\S]*prepared_quantity > item\.shipped_quantity[\s\S]*onClick=\{\(\) => openShipment\(shippableItems\)\}/, "混选已交货与可交货项时只应提交可交货项");
 const stamp = new Date("2026-10-16T07:00:01.000Z");
 assert.equal(documentExportFilename("PI-123", "PI订单", "xlsx", stamp), "PI-123_PI订单_20261016-150001.xlsx");
 assert.equal(documentExportFilename("BH-456", "备货单", "pdf", stamp), "BH-456_备货单_20261016-150001.pdf");
@@ -110,14 +121,14 @@ const orderDetailView = read("components/order-detail-view.tsx");
 assert.match(orderDetailView, /<header className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">/, "PI标题与状态标签应垂直居中对齐且保持紧凑");
 assert.match(orderDetailView, /客户税号（本单）：\{o\.customer_tax_number_snapshot\?\.trim\(\) \|\| "历史未留存"\}/, "PI详情应显示本单客户税号快照，历史空值不得回填现值");
 assert.match(orderDetailView, /grid gap-2 border-t px-5 py-2 xl:grid-cols-2[\s\S]*<details className=\{detailClass\}[\s\S]*收货信息[\s\S]*付款与费用明细[\s\S]*费用项目及金额/, "PI下方信息区应以紧凑可折叠双列呈现收货及费用信息");
-assert.match(orderDetailView, /grid gap-3 px-5 py-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3[\s\S]*客户应付总额[\s\S]*产品销售额 \/ \{costIsProvisional \? "暂估毛利" : "核实毛利"\}/, "PI顶部摘要仅保留客户、应付金额、销售额/毛利三项");
+assert.match(orderDetailView, /grid gap-3 px-5 py-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3[\s\S]*客户应付总额[\s\S]*产品 \{activeProductQuantity\} 件[\s\S]*销售额[\s\S]*成本[\s\S]*毛利/, "PI顶部摘要保留客户、应付金额、产品数量及销售成本毛利");
 assert.doesNotMatch(orderDetailView, /StockProgressCell/, "PI详情顶部不重复显示备货进度卡片，进度统一在备货单页面查看");
-assert.match(orderDetailView, /费用项目[\s\S]*RMB[\s\S]*\{o\.currency !== "CNY" \?[\s\S]*row\.cny[\s\S]*row\.payment\.toFixed/, "PI费用明细应先显示人民币，再显示付款币种，CNY订单避免重复列");
+assert.match(orderDetailView, /费用项目[\s\S]*CNY[\s\S]*\{o\.currency !== "CNY" \?[\s\S]*row\.cny[\s\S]*row\.payment\.toFixed/, "PI费用明细应先显示人民币，再显示付款币种，CNY订单避免重复列");
 assert.doesNotMatch(orderDetailView, /查看费用明细 ↓/, "PI费用明细已在下排卡片显示，不应出现多余的锚点入口");
 assert.doesNotMatch(orderDetailView, /价格展示：/, "PI详情不应重复显示创建页的双币种选项，只保留金额展示");
 assert.match(orderDetailView, /row\.payment !== 0[\s\S]*row\.cny !== 0/, "PI详情应隐藏人民币和付款币种均为零的附加费用");
 for (const fee of ["subtotal", "shipping_cost", "last_balance_amount", "other_charge_amount", "discount_amount", "paypal_fee_amount", "total_amount", "subtotal_cny", "shipping_cny", "last_balance_cny", "other_charge_cny", "discount_cny", "paypal_fee_cny", "total_cny"]) assert.match(orderDetailView, new RegExp(`o\\.${fee}`), `PI详情双币费用应包含 ${fee}`);
-assert.match(orderDetailView, /客户应付总额[\s\S]*totalCny === null[\s\S]*¥\$\{Number\(totalCny\)\.toFixed\(2\)\}[\s\S]*o\.currency !== "CNY"/, "PI应付总额应优先展示人民币、后显示外币");
+assert.match(orderDetailView, /客户应付总额[\s\S]*totalCny === null[\s\S]*CNY \$\{Number\(totalCny\)\.toFixed\(2\)\}[\s\S]*o\.currency !== "CNY"/, "PI应付总额应优先展示人民币、后显示外币");
 assert.match(orderDetailView, /text-right font-bold text-blue-700[\s\S]*directPi && o\.currency !== "CNY"/, "PI列表明细底部应靠右并显示人民币与外币合计");
 assert.match(read("app/api/orders/[id]/route.ts"), /customer:customers\(company_name,contact_name,tax_number\)/, "PI详情客户资料只能来自当前可查看订单关联客户");
 const stockDraftApi = read("app/api/stock-orders/[id]/draft/route.ts");
@@ -137,7 +148,7 @@ const lineTemplateArchive = XLSX.CFB.read(lineTemplateBytes, { type: "buffer" })
 const lineTemplateStyles = Buffer.from(XLSX.CFB.find(lineTemplateArchive, "/xl/styles.xml").content).toString("utf8");
 assert.match(lineTemplateStyles, /(?:B91C1C|b91c1c)/, "PI产品导入模板必填表头须使用红色标识");
 const lineTemplateBook = XLSX.read(lineTemplateBytes, { type: "buffer", cellFormula: true });
-assert.deepEqual(lineTemplateBook.SheetNames, ["PI产品明细"], "产品模板只保留可直接导入的八列明细");
+assert.deepEqual(lineTemplateBook.SheetNames, ["PI产品明细", "填写说明"], "产品模板的数据页保留八列明细，说明页不参与导入");
 const lineTemplateSheet = lineTemplateBook.Sheets["PI产品明细"];
 assert.equal(lineTemplateSheet["!ref"], "A1:H501", "模板须容纳500条产品");
 assert.deepEqual(XLSX.utils.sheet_to_json(lineTemplateSheet, { header: 1, range: 0 })[0], ["产品类型 *", "产品品牌 *", "产品型号 *", "产品质量 *", "产品描述", "成本单价（CNY） *", "销售单价（CNY或付款币种） *", "数量 *"], "必填列与创建PI的产品导入要求一致");
@@ -346,7 +357,7 @@ assert.match(piForm, /AppSelect[\s\S]*搜索并选择客户付款币种/, "币�
 assert.doesNotMatch(piForm, /<select\b/, "PI表单不得退回浏览器原生下拉");
 assert.match(piForm, /下载模板[\s\S]*导入Excel[\s\S]*粘贴表格[\s\S]*添加产品/, "PI产品明细应提供批量快捷操作");
 assert.match(piForm, /rounded-xl border border-slate-200 bg-white[\s\S]*xl:grid-cols-3[\s\S]*min-w-\[2050px\]/, "PI录入应保留轻量单卡片和按业务顺序排列的基础字段");
-assert.match(piForm, /"产品描述", "产品质量\/描述中文（展示给后端）", "成本单价/, "PI产品描述与仓库中文描述均须独立展示且选填");
+assert.match(piForm, /"产品描述", "产品质量\/描述补充（展示给后端）", "成本单价/, "PI产品描述与后端补充描述均须独立展示且选填");
 assert.match(piForm, /editLine\(index, "description_zh", value\)/, "PI输入的仓库中文描述必须进入产品行状态");
 assert.match(piInput, /!\[row\.item_name, row\.brand, row\.model, row\.quality\]\.every/, "服务端只应强制校验真正必填的产品字段");
 assert.match(piInput, /description_zh: String\(row\.description_zh \|\| ""\)/, "空中文描述应保持空白而非字符串 undefined");
@@ -354,11 +365,11 @@ assert.doesNotMatch(piInput, /description_zh:[^\n]*join\(" \/ "\)/, "仓库中�
 const optionalDescriptionMigration = read("supabase/migrations/20261020032135_pi_optional_warehouse_description.sql");
 assert.match(optionalDescriptionMigration, /create_direct_pi_order[\s\S]*update_direct_pi_draft/, "新建与编辑PI数据库函数须同步接受空中文描述");
 assert.doesNotMatch(piForm, /从商品库添加|searchProducts|productQuery/, "PI录入不应再显示商品库搜索模块");
-assert.ok(piForm.includes('"销售单价（¥） *", ...(currency !== "CNY" ? [`销售单价（'), "PI录入单币种时使用带符号的唯一单价列，外币时按需显示付款币种列");
-assert.ok(piForm.includes('"销售金额（¥）", ...(currency !== "CNY" ? [`销售金额（'), "PI录入单币种时使用带符号的唯一金额列，外币时按需显示付款币种金额");
-assert.match(piForm, /产品总金额（RMB）[\s\S]*产品总利润（RMB）/, "产品明细底部必须展示总金额和总利润");
+assert.ok(piForm.includes('"销售单价（CNY） *", ...(currency !== "CNY" ? [`销售单价（'), "PI录入单币种时明确标记人民币，外币时按需显示付款币种列");
+assert.ok(piForm.includes('"销售金额（CNY）", ...(currency !== "CNY" ? [`销售金额（'), "PI录入单币种时明确标记人民币，外币时按需显示付款币种金额");
+assert.match(piForm, /产品总数量[\s\S]*产品销售额：[\s\S]*产品总成本（暂估）：[\s\S]*产品总利润（暂估）：/, "产品明细底部必须展示总数量、销售额、暂估总成本和总利润");
 assert.match(piForm, /const totalQuantity = items\.reduce[\s\S]*产品总数量：<strong>\{totals\.totalQuantity\} 件<\/strong>/, "PI明细汇总必须实时展示有效数量合计");
-assert.match(piForm, /产品总利润率：[\s\S]*totals\.totalProfitCny \/ totals\.subtotalCny \* 100/, "整单利润率必须按产品利润除以产品销售额计算");
+assert.match(piForm, /产品总利润率（暂估）：[\s\S]*totals\.totalProfitCny \/ totals\.subtotalCny \* 100/, "整单暂估利润率必须按产品利润除以产品销售额计算");
 assert.ok(piForm.includes('const [validUntil, setValidUntil] = useState("");'), "新建PI有效期默认留空");
 assert.ok(!piForm.includes("const defaultValidity ="), "新建PI不能自动生成有效期");
 assert.ok(piForm.includes('if (!validUntil) { setError("请选择PI有效期"); return; }'), "未选择PI有效期时不得保存");
@@ -386,7 +397,7 @@ assert.match(piForm, /function PiLineTextArea[\s\S]*scrollHeight[\s\S]*<PiLineTe
 assert.match(piForm, /showPicker\?\.\(\)/, "点击日期输入框可打开日期选择器");
 assert.match(piForm, /客户名称<Required\s*\/>[\s\S]*公司名称<input[\s\S]*客户税号<input[\s\S]*目的国家[\s\S]*订单编号<Required\s*\/>[\s\S]*客户付款币种<Required\s*\/>[\s\S]*汇率：[\s\S]*PI有效期<Required\s*\/>[\s\S]*预计交付日期[\s\S]*付款渠道[\s\S]*收款账户<Required\s*\/>/, "PI基本信息应先确认客户，再带出公司信息并填写交易信息");
 assert.match(piForm, /value=\{shippingSource === "CNY" \? shippingInput : shippingPair\.cny\}[\s\S]*setShippingInput/, "人民币运费应在费用汇总中由销售输入");
-assert.match(piForm, /<label htmlFor="pi-shipping-cny"[\s\S]*aria-hidden="true"[^>]*>¥<\/span><input id="pi-shipping-cny" aria-label="人民币运费"/, "人民币运费输入框应直观显示人民币符号");
+assert.match(piForm, /<label htmlFor="pi-shipping-cny"[\s\S]*<input id="pi-shipping-cny" aria-label="人民币运费"/, "人民币运费输入框应保留明确的币种标签");
 assert.match(piForm, /aria-label=\{`\$\{currency\}运费`\}[\s\S]*setShippingSource\("PAYMENT"\)/, "外币运费也应允许直接录入并同步换算人民币");
 assert.match(read("lib/pi-order-input.ts"), /row\.item_name, row\.brand, row\.model, row\.quality/, "创建PI共享校验必须覆盖产品、品牌、型号和质量");
 assert.match(read("lib/pi-order-input.ts"), /row\.item_name, row\.brand, row\.model, row\.quality/, "编辑PI接口必须校验相同的必填字段");
@@ -606,7 +617,7 @@ assert.equal(createPiDocumentModel({ ...dualOrder, currency: "CNY" }, [itemFixtu
 assert.match(read("supabase/migrations/20261017130000_pi_dual_currency_fees.sql"), /show_dual_currency_prices = coalesce\(\(p_fees->>'show_dual_currency_prices'\)::boolean, false\)/, "创建、修改及导入PI须在同一数据库事务中保存展示选项");
 assert.match(read("components/pi-order-form.tsx"), /setPriceDisplayMode\(order\.price_display_mode === "DUAL" \|\| order\.show_dual_currency_prices === true \? "DUAL" : "PAYMENT_ONLY"\)/, "编辑草稿应回显已保存的展示选项");
 assert.match(read("components/order-print-preview.tsx"), /piDocument!\.showDualCurrencyPrices \? <>/, "PI网页预览和PDF应根据同一保存选项显示双币种单价");
-assert.match(read("components/order-print-preview.tsx"), /function PiAmount[\s\S]*CNY ¥\{money\(cny\)\}[\s\S]*piFeeRows\.map\(\(\[label,amount,amountCny\]\)/, "PI网页预览、打印和PDF的产品金额及费用汇总须按同一选项展示双币种");
+assert.match(read("components/order-print-preview.tsx"), /function PiAmount[\s\S]*CNY \{money\(cny\)\}[\s\S]*piFeeRows\.map\(\(\[label,amount,amountCny\]\)/, "PI网页预览、打印和PDF的产品金额及费用汇总须按同一选项展示双币种");
 const piStyleXml = Buffer.from(XLSX.CFB.find(archive, "/xl/styles.xml").content).toString("utf8");
 const amountStyleId = Number(sheetXml.match(/<c r="K19" s="(\d+)"/)[1]);
 const piXfs = [...piStyleXml.match(/<cellXfs count="\d+">([\s\S]*?)<\/cellXfs>/)[1].matchAll(/<xf\b[^>]*?\/>|<xf\b[^>]*>[\s\S]*?<\/xf>/g)].map((match) => match[0]);
