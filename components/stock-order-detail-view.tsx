@@ -1079,7 +1079,9 @@ export function StockOrderDetailView({ id }: { id: string }) {
                             {canEditProcurement && !receiptBackedItemIds.has(item.id)
                               ? <input inputMode="decimal" value={procurementDraft[item.id]?.cost || ""} onChange={(event) => setProcurementDraft((current) => ({ ...current, [item.id]: { cost: event.target.value, note: current[item.id]?.note || "" } }))} placeholder="未录入" aria-label={`第 ${item.line_number} 项采购价（CNY/件）`} className="h-9 w-full min-w-0 rounded border px-2 text-right tabular-nums" />
                               : sourcePrices.length
-                                ? <div className="max-h-24 space-y-1 overflow-y-auto text-xs leading-4" aria-label={`第 ${item.line_number} 项按回货来源的采购价`}>
+                                ? sourcePrices.length === 1
+                                  ? <span className="whitespace-nowrap text-xs font-medium tabular-nums" title={`唯一有效来源：${sourcePrices[0].supplier_code} · ${sourcePrices[0].note_number} · ${sourcePrices[0].quantity} 件`}>{sourcePrices[0].purchase_unit_price_cny === null ? "待录价" : sourcePrices[0].purchase_unit_price_cny.toFixed(2)}</span>
+                                  : <div className="max-h-24 space-y-1 overflow-y-auto text-xs leading-4" aria-label={`第 ${item.line_number} 项按回货来源的采购价`}>
                                   {sourcePrices.map((source) => <div key={`${source.supplier_code}\u0000${source.note_number}\u0000${source.purchase_unit_price_cny ?? "missing"}`} className="break-words" title={`${source.purchase_unit_price_cny === null ? "采购价待录入" : `CNY ${source.purchase_unit_price_cny.toFixed(2)}/件`} · ${source.supplier_code} · ${source.note_number} · ${source.quantity} 件`}>
                                     <span className="font-medium tabular-nums">{source.purchase_unit_price_cny === null ? "待录价" : source.purchase_unit_price_cny.toFixed(2)}</span>
                                     <span className="text-slate-500"> · {source.supplier_code}/{source.note_number}</span>
@@ -1095,6 +1097,8 @@ export function StockOrderDetailView({ id }: { id: string }) {
                       <td className="px-2 py-2">
                         {!canViewProcurement ? (item.warehouse_supplier_code || `${item.received_quantity} / ${item.quantity} 件`) : (() => {
                           const activeSources = summarizeReceiptSources(data.receipts || [], item.id);
+                          const sourceTotal = activeSources.reduce((sum, source) => sum + source.quantity, 0);
+                          const sourceMismatch = sourceTotal !== item.received_quantity;
                           const pendingSources = (data.source_change_requests || []).filter((change) =>
                             change.status === "PENDING" && change.stock_order_item_id === item.id);
                           return <div className="max-h-28 space-y-1 overflow-y-auto text-xs" title={[
@@ -1102,6 +1106,9 @@ export function StockOrderDetailView({ id }: { id: string }) {
                             ...pendingSources.map((change) => `待财务核对：${change.quantity} 件转至 ${change.destination_supplier_code} · ${change.destination_note_number}`),
                           ].join("\n")}>
                             {activeSources.map((source) => <div key={`${source.supplier_code}\u0000${source.note_number}`} className="break-all">{source.supplier_code} · {source.note_number} · {source.quantity} 件</div>)}
+                            {sourceMismatch ? <div className="rounded bg-amber-50 px-1.5 py-1 font-medium text-amber-800" role="status">
+                              来源合计 {sourceTotal} 件 ≠ 回货 {item.received_quantity} 件，请核对回货记录
+                            </div> : null}
                             {pendingSources.map((change) => <div key={change.id} className="break-words rounded bg-amber-50 px-1.5 py-1 text-amber-800">
                               待财务核对：{change.quantity} 件转至 {change.destination_supplier_code} · {change.destination_note_number}（原来源暂有效）
                               <Link href="/supplier-reconciliation#supplier-source-change-review" className="ml-1 font-medium underline">打开财务审核入口 ↗</Link>
