@@ -36,6 +36,15 @@ const statusText: Record<string, string> = {
   CANCELLED: "已撤回", REVERSAL_REQUESTED: "冲正待财务审批",
   REVERSAL_APPROVED: "冲正已批准，待仓库执行", REVERSED: "已冲正",
 };
+const statusStyle: Record<string, string> = {
+  PENDING: "bg-amber-100 text-amber-800 ring-1 ring-amber-200",
+  CREDITED: "bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200",
+  DISPUTED: "bg-rose-100 text-rose-800 ring-1 ring-rose-200",
+  CANCELLED: "bg-slate-100 text-slate-600 ring-1 ring-slate-200",
+  REVERSAL_REQUESTED: "bg-orange-100 text-orange-800 ring-1 ring-orange-200",
+  REVERSAL_APPROVED: "bg-violet-100 text-violet-800 ring-1 ring-violet-200",
+  REVERSED: "bg-slate-200 text-slate-700 ring-1 ring-slate-300",
+};
 function todayLocal() {
   const day = new Date();
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
@@ -292,7 +301,7 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         <div className="flex flex-wrap justify-between gap-2"><div><span>供应商：</span><strong>{record.suppliers?.system_code || "未知代码"}</strong><span className="ml-1">{record.suppliers?.short_name || record.suppliers?.english_short_name || "未命名供应商"}</span>
           <span className="mx-2 text-slate-300">·</span><span className="text-slate-500">原送货单：</span><strong>{record.supplier_delivery_notes?.note_number || "历史送货单"}</strong>
           <span className="mx-2 text-slate-300">·</span><span className="text-slate-500">关联 PI：</span><strong className="text-blue-800">{record.related_order_numbers.length ? record.related_order_numbers.join("、") : "未关联"}</strong>
-          <span className="ml-2 text-slate-500">{record.returned_on}</span><span className="ml-2 rounded bg-slate-100 px-2 py-0.5">{statusText[record.status] || record.status}</span></div>
+          <span className="ml-2 text-slate-500">{record.returned_on}</span><span className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusStyle[record.status] || "bg-slate-100 text-slate-600 ring-1 ring-slate-200"}`}>{statusText[record.status] || record.status}</span></div>
           <strong>{currency(record.supplier_return_lines.reduce((sum, line) => sum + Number(line.amount_cny), 0))}</strong></div>
         <p className="mt-1 text-slate-600">{record.reason} · {record.supplier_return_lines.reduce((sum, line) => sum + line.quantity, 0)} 件／{record.supplier_return_lines.length} 来源</p>
         <details className="mt-2"><summary className="cursor-pointer text-blue-700">查看退货产品与金额</summary>
