@@ -6,6 +6,7 @@ import { loadOrderCustomerNames } from "@/lib/order-customer-name";
 import { warehousePiAmendment, type PiAmendmentRecord } from "@/lib/orders/pi-amendment-view";
 import { latestAppliedPiAmendmentHighlights } from "@/lib/orders/pi-amendment-highlights";
 import { resolvePiRequirementAttachments } from "@/lib/orders/pi-requirement-attachment-view";
+import { calculateActiveReceiptQuantity } from "@/lib/stock-receipt-source-summary";
 
 export async function GET(_: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -174,6 +175,20 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
         .select("id,supplier_delivery_note_id,filename,mime_type,size_bytes,created_at,supplier_photo_superseded_at")
         .in("supplier_delivery_note_id", noteIds).order("created_at") : { data: [] as Array<{ id: string; supplier_delivery_note_id: string | null; filename: string; mime_type: string; size_bytes: number; created_at: string; supplier_photo_superseded_at: string | null }>, error: null };
       if (noteAttachments.error) throw noteAttachments.error;
+      const originalAllocationIds = (allocations.data || []).filter((row) => !row.correction_of && !row.return_reversal_of).map((row) => row.id);
+      const pendingReturns = originalAllocationIds.length ? await admin.from("supplier_returns")
+        .select("id").in("delivery_note_id", noteIds).in("status", ["PENDING", "DISPUTED"]) : { data: [], error: null };
+      if (pendingReturns.error) throw pendingReturns.error;
+      const pendingReturnIds = (pendingReturns.data || []).map((row) => row.id);
+      const pendingReturnLines = pendingReturnIds.length ? await admin.from("supplier_return_lines")
+        .select("receipt_allocation_id,quantity").in("supplier_return_id", pendingReturnIds)
+        .in("receipt_allocation_id", originalAllocationIds) : { data: [], error: null };
+      if (pendingReturnLines.error) throw pendingReturnLines.error;
+      const pendingReturnQuantityByAllocation = new Map<string, number>();
+      for (const line of pendingReturnLines.data || []) {
+        pendingReturnQuantityByAllocation.set(line.receipt_allocation_id,
+          (pendingReturnQuantityByAllocation.get(line.receipt_allocation_id) || 0) + line.quantity);
+      }
       const notesById = new Map((notes.data || []).map((row) => [row.id, row]));
       const codesById = new Map((suppliers.data || []).map((row) => [row.id, row.system_code]));
       const attachmentsByNoteId = new Map<string, NonNullable<typeof noteAttachments.data>>();
@@ -198,7 +213,11 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
           quantity: row.quantity, purchase_unit_price_cny: row.purchase_unit_price_cny,
           warehouse_actual_unit_cost_cny: row.warehouse_actual_unit_cost_cny,
           correction_of: row.correction_of,
-          remaining_quantity: row.correction_of ? 0 : row.quantity - (reversedById.get(row.id) || 0),
+          remaining_quantity: row.correction_of ? 0 : calculateActiveReceiptQuantity(
+            row.quantity,
+            reversedById.get(row.id) || 0,
+            pendingReturnQuantityByAllocation.get(row.id) || 0,
+          ),
           note_number: !canViewDocuments ? "无权查看" : note?.number_pending ? "待补送货单号" : note?.note_number || "", number_pending: canViewDocuments && Boolean(note?.number_pending), document_date: note?.document_date || "",
           supplier_code: note ? codesById.get(note.supplier_id) || "" : "" };
       }) : [];
