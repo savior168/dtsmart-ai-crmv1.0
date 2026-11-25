@@ -53,6 +53,10 @@ assert.match(returnView, /setActiveTab\("records"\)/,
 assert.match(returnView, /全部供应商/);
 assert.match(returnView, /按状态筛选退货记录/);
 assert.match(returnView, /搜索退货记录送货单或订单编号/);
+assert.match(returnView, /<CompactDateRange label="退货日期" fromLabel="退货开始日期" toLabel="退货结束日期"[\s\S]*presets=\{BUSINESS_DATE_PRESETS\}[\s\S]*onMonthRangeApply=/,
+  "退货记录日期筛选须复用登记页的统一日期范围、快捷范围和按月选择组件");
+assert.match(returnView, /const \[noteFrom, setNoteFrom\][\s\S]*const \[returnFrom, setReturnFrom\][\s\S]*selectedReturnDatePreset/,
+  "登记送货日期和退货记录日期必须保持独立筛选状态");
 assert.match(returnView, /setSupplierId\(record\.supplier_id\)/,
   "从独立历史列表更正时，应自动加载该记录原供应商的登记来源");
 assert.doesNotMatch(returnView, /sources: \[\], returns: \[\], selected_note:/,
