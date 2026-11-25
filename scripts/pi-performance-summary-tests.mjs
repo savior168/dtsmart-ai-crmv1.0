@@ -17,14 +17,14 @@ const metadata = [
 const all = summarizePiPerformance(orders, metadata, null);
 assert.equal(all.totals.orders, 2);
 assert.equal(all.totals.cny, 600);
-assert.equal(all.totals.usd, 100);
+assert.equal(all.totals.usd, 100 + 600 / 6.61, '历史人民币PI按既定6.61标准汇率纳入美元汇总');
 assert.equal(all.totals.missing_cny, 1);
-assert.equal(all.totals.missing_usd, 1);
+assert.equal(all.totals.missing_usd, 0);
 assert.equal(all.products[0].quantity, 5);
 assert.equal(all.products[0].cny, 600);
-assert.equal(all.products[0].usd, 100);
+assert.equal(all.products[0].usd, 100 + 600 / 6.61);
 assert.equal(all.products[0].missing_cny, 1);
-assert.equal(all.products[0].missing_usd, 1);
+assert.equal(all.products[0].missing_usd, 0);
 const own = summarizePiPerformance(orders, metadata, 's1');
 assert.equal(own.totals.orders, 1);
 assert.equal(own.totals.usd, 100);
@@ -44,9 +44,9 @@ const evaMetadata = [
 const evaPerformance = summarizePiPerformance(evaRows, evaMetadata, 'eva');
 assert.equal(evaPerformance.totals.orders, 2, '主管本人已提交备货的PI必须计入有效业绩单数');
 assert.equal(evaPerformance.totals.cny, 27000, '人民币PI金额必须计入人民币汇总');
-assert.equal(evaPerformance.totals.usd, 3000, '美元PI金额必须计入美元汇总');
+assert.equal(evaPerformance.totals.usd, 3000 + 27000 / 6.61, '历史人民币PI按既定6.61标准汇率计入美元汇总');
 assert.equal(evaPerformance.totals.missing_cny, 1, '缺少历史换算快照的美元单不得伪算人民币');
-assert.equal(evaPerformance.totals.missing_usd, 1, '缺少历史换算快照的人民币单不得伪算美元');
+assert.equal(evaPerformance.totals.missing_usd, 0, '历史人民币PI按既定6.61标准汇率补算美元');
 assert.equal(evaPerformance.customers[0].order_count, 2, '客户业绩排名应覆盖同客户各币种PI');
 assert.deepEqual(businessRange('2026-10-28', '2026-10-28'), {
   from: '2026-10-27T16:00:00.000Z',

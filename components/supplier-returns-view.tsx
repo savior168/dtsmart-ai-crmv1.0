@@ -6,7 +6,7 @@ import { AppSelect } from "@/components/ui/app-select";
 import { CompactDateRange } from "@/components/ui/compact-date-range";
 import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } from "@/lib/reports/date-presets";
 
-type Supplier = { id: string; system_code: string; is_active: boolean };
+type Supplier = { id: string; system_code: string; short_name?: string | null; english_short_name?: string | null; is_active: boolean };
 type Note = { id: string; note_number: string; document_date: string };
 type Source = { receipt_allocation_id: string; stock_order_item_id: string;
   line_number: number; order_reference_number: string | null; product_snapshot: Record<string, unknown>; purchase_unit_price_cny: number;
@@ -216,9 +216,9 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
     {canManage && activeTab === "register" ? <div id="supplier-return-register-panel" role="tabpanel" aria-labelledby="supplier-return-register-tab" tabIndex={0} className="space-y-4">
     <section className="rounded-xl border bg-white p-4 shadow-sm">
       <div className="grid items-end gap-3 lg:grid-cols-[minmax(180px,1fr)_auto_minmax(240px,1.4fr)]">
-        <label>供应商代码<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
+        <label>供应商<AppSelect value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setNoteId(""); setNoteSearchDraft(""); setNoteSearch(""); setQuantities({}); setReplacementOldId(""); setReplacementRestored({}); setData((current) => ({ ...current, notes: [], sources: [], selected_note: null })); }}
           forceSearch aria-label="选择退货供应商" className="mt-1 h-10 w-full rounded-lg border px-3">
-          <option value="">请选择供应商</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code}{supplier.is_active ? "" : " · 已停用"}</option>)}
+          <option value="">请选择供应商（代码或名称搜索）</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code} · {supplier.short_name || supplier.english_short_name || "未命名供应商"}{supplier.is_active ? "" : " · 已停用"}</option>)}
         </AppSelect></label>
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
           <CompactDateRange label="送货日期" fromLabel="送货开始日期" toLabel="送货结束日期" from={noteFrom} to={noteTo}
@@ -283,8 +283,8 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
         returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch)} className="text-blue-700">刷新</button></div>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_minmax(150px,1fr)_minmax(130px,0.8fr)_minmax(130px,0.8fr)_auto]">
         <label className="text-xs text-slate-600">供应商<AppSelect value={returnSupplierId} onChange={(event) => { setReturnSupplierId(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }}
-          aria-label="按供应商筛选退货记录" className="mt-1 h-10 w-full rounded-lg border px-3">
-          <option value="">全部供应商</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code}</option>)}
+          forceSearch aria-label="按供应商筛选退货记录（代码或名称）" className="mt-1 h-10 w-full rounded-lg border px-3">
+          <option value="">全部供应商（代码或名称搜索）</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code} · {supplier.short_name || supplier.english_short_name || "未命名供应商"}{supplier.is_active ? "" : " · 已停用"}</option>)}
         </AppSelect></label>
         <label className="text-xs text-slate-600">退货状态<AppSelect value={returnStatus} onChange={(event) => { setReturnStatus(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }}
           aria-label="按状态筛选退货记录" className="mt-1 h-10 w-full rounded-lg border px-3">

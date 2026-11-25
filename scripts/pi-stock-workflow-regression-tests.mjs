@@ -367,9 +367,9 @@ assert.match(optionalDescriptionMigration, /create_direct_pi_order[\s\S]*update_
 assert.doesNotMatch(piForm, /从商品库添加|searchProducts|productQuery/, "PI录入不应再显示商品库搜索模块");
 assert.ok(piForm.includes('"销售单价（CNY） *", ...(currency !== "CNY" ? [`销售单价（'), "PI录入单币种时明确标记人民币，外币时按需显示付款币种列");
 assert.ok(piForm.includes('"销售金额（CNY）", ...(currency !== "CNY" ? [`销售金额（'), "PI录入单币种时明确标记人民币，外币时按需显示付款币种金额");
-assert.match(piForm, /产品总数量[\s\S]*产品销售额：[\s\S]*产品总成本（暂估）：[\s\S]*产品总利润（暂估）：/, "产品明细底部必须展示总数量、销售额、暂估总成本和总利润");
+assert.match(piForm, /产品总数量[\s\S]*产品销售额：[\s\S]*产品总成本：[\s\S]*产品总利润 \/ 利润率（暂估）：/, "产品明细底部须紧凑展示数量、销售额、暂估成本及合并利润/利润率");
 assert.match(piForm, /const totalQuantity = items\.reduce[\s\S]*产品总数量：<strong>\{totals\.totalQuantity\} 件<\/strong>/, "PI明细汇总必须实时展示有效数量合计");
-assert.match(piForm, /产品总利润率（暂估）：[\s\S]*totals\.totalProfitCny \/ totals\.subtotalCny \* 100/, "整单暂估利润率必须按产品利润除以产品销售额计算");
+assert.match(piForm, /产品总利润 \/ 利润率（暂估）[\s\S]*totals\.totalProfitCny \/ totals\.subtotalCny \* 100/, "整单暂估利润率须与总利润合并展示且仍按产品利润除以销售额计算");
 assert.ok(piForm.includes('const [validUntil, setValidUntil] = useState("");'), "新建PI有效期默认留空");
 assert.ok(!piForm.includes("const defaultValidity ="), "新建PI不能自动生成有效期");
 assert.ok(piForm.includes('if (!validUntil) { setError("请选择PI有效期"); return; }'), "未选择PI有效期时不得保存");
