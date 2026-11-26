@@ -52,7 +52,9 @@ begin
     ('public','stock_order_expense_entry_corrections','delivery_note_id'),
     ('public','stock_order_shipment_expense_corrections','delivery_note_id'),
     ('public','supplier_delivery_note_corrections','delivery_note_id'),
-    ('public','supplier_delivery_note_merges','target_note_id'),\n    ('public','supplier_delivery_note_merges','pending_note_id'),\n    ('app_private','supplier_note_paper_verifications','delivery_note_id'),
+    ('public','supplier_delivery_note_merges','target_note_id'),
+    ('public','supplier_delivery_note_merges','pending_note_id'),
+    ('app_private','supplier_note_paper_verifications','delivery_note_id'),
     ('public','supplier_receipt_source_change_requests','source_note_id'),
     ('public','supplier_receipt_source_change_requests','destination_note_id'),
     ('public','attachments','supplier_delivery_note_id')
