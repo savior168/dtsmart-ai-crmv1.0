@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
     const verificationByNote = new Map(verificationStatuses.map((item) => [item.note_id, item]));
     const admin = createAdminClient();
     const pendingResult = notes.length ? await admin.from("supplier_delivery_notes")
-      .select("id,number_pending,updated_at").in("id", notes.map((note) => note.id)) : { data: [], error: null };
+      .select("id,number_pending,updated_at,voided_at,voided_by,void_reason").in("id", notes.map((note) => note.id)) : { data: [], error: null };
     if (pendingResult.error) throw pendingResult.error;
     const pendingById = new Map((pendingResult.data || []).map((row) => [row.id, row]));
     const returnResult = notes.length ? await admin.from("supplier_returns")
@@ -111,9 +111,12 @@ export async function GET(request: NextRequest) {
     }
     const financeData = { ...data };
     delete financeData.legacy_unlinked;
-    return NextResponse.json({ ...financeData, can_view_documents: canViewDocuments, notes: notes.map((note) => ({
+    return NextResponse.json({ ...financeData, can_view_documents: canViewDocuments, can_manage_documents: hasPermission(account, "supplier.documents.manage"), notes: notes.map((note) => ({
       ...note, note_number: !canViewDocuments ? "无权限查看" : pendingById.get(note.id)?.number_pending ? "待补送货单号" : (note as { note_number?: string }).note_number,
       number_pending: Boolean(pendingById.get(note.id)?.number_pending),
+      voided_at: pendingById.get(note.id)?.voided_at || null,
+      voided_by: pendingById.get(note.id)?.voided_by || null,
+      void_reason: pendingById.get(note.id)?.void_reason || null,
       paper_verified: Boolean(verificationByNote.get(note.id)?.verified),
       paper_previously_verified: Boolean(verificationByNote.get(note.id)?.previously_verified),
       paper_verified_at: verificationByNote.get(note.id)?.confirmed_at || null,
