@@ -16,6 +16,7 @@ export function CompactDateRange({
   selectedPreset = "",
   onPresetChange,
   onMonthRangeApply,
+  labelPlacement = "inline",
 }: {
   from: string;
   to: string;
@@ -29,14 +30,15 @@ export function CompactDateRange({
   selectedPreset?: string;
   onPresetChange?: (value: string) => void;
   onMonthRangeApply?: (range: { from: string; to: string }) => void;
+  labelPlacement?: "inline" | "above";
 }) {
-  return (
+  const control = (
     <fieldset
-      className={`flex h-10 min-w-0 shrink-0 items-center rounded-lg border border-slate-200 bg-white text-sm text-slate-700 transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 ${className}`}
+      className={`flex h-10 min-w-0 shrink-0 items-center rounded-lg border border-slate-200 bg-white text-sm text-slate-700 transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 ${labelPlacement === "above" ? "mt-1" : ""} ${labelPlacement === "inline" ? className : ""}`}
       title={label}
     >
       <legend className="sr-only">{label}</legend>
-      <span className="ml-2.5 shrink-0 text-xs font-medium text-slate-500">{label}</span>
+      {labelPlacement === "inline" ? <span className="ml-2.5 shrink-0 text-xs font-medium text-slate-500">{label}</span> : null}
       <input
         type="date"
         aria-label={fromLabel}
@@ -64,4 +66,7 @@ export function CompactDateRange({
       {onMonthRangeApply ? <><span aria-hidden="true" className="h-5 w-px shrink-0 bg-slate-200"/><MonthRangeShortcut from={from} to={to} onApply={onMonthRangeApply} embedded/></> : null}
     </fieldset>
   );
+  return labelPlacement === "above"
+    ? <div className={className}><span className="block text-xs font-medium text-slate-600">{label}</span>{control}</div>
+    : control;
 }
