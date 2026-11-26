@@ -6,6 +6,8 @@ const api = readFileSync("app/api/supplier-reconciliation/notes/[id]/void/route.
 const reportApi = readFileSync("app/api/supplier-reconciliation/route.ts", "utf8");
 const view = readFileSync("components/supplier-reconciliation-view.tsx", "utf8");
 const page = readFileSync("app/supplier-reconciliation/page.tsx", "utf8");
+const permissions = readFileSync("lib/auth/permissions.ts", "utf8");
+const permissionMigration = readFileSync("supabase/migrations/20261126080000_supplier_delivery_note_void_permission.sql", "utf8");
 
 assert.match(migration, /add column if not exists voided_at timestamptz/i);
 assert.match(migration, /void_supplier_delivery_note/i);
@@ -28,6 +30,11 @@ assert.doesNotMatch(migration, /delete\s+from\s+public\.supplier_delivery_notes/
 assert.match(api, /requirePermission\("supplier\.documents\.void"\)/);
 assert.match(api, /void_supplier_delivery_note/);
 assert.match(reportApi, /can_void_documents/);
+assert.match(permissions, /supplier\.documents\.void/);
+assert.match(permissions, /supplier\.reconciliation\.view/);
+assert.ok(permissionMigration.includes("ADMIN"));
+assert.ok(permissionMigration.includes("FINANCE"));
+assert.match(permissionMigration, /supplier\.documents\.void/);
 assert.match(page, /supplier\.documents\.void/);
 assert.match(view, /canVoidDocumentsFromApi/);
 assert.match(reportApi, /voided_at/);
