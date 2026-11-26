@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const migration = readFileSync("supabase/migrations/20261126070000_supplier_delivery_note_soft_void.sql", "utf8");
 const api = readFileSync("app/api/supplier-reconciliation/notes/[id]/void/route.ts", "utf8");
 const reportApi = readFileSync("app/api/supplier-reconciliation/route.ts", "utf8");
-const view = readFileSync("components/supplier-reconciliation-view.tsx", "utf8");
+const view = readFileSync("components/supplier-reconciliation-view.tsx", "utf8");\nconst page = readFileSync("app/supplier-reconciliation/page.tsx", "utf8");
 
 assert.match(migration, /add column if not exists voided_at timestamptz/i);
 assert.match(migration, /void_supplier_delivery_note/i);
