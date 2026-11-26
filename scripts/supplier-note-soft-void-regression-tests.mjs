@@ -32,8 +32,6 @@ assert.match(view, /回货已全额冲正 · 不适用纸单核对/);
 assert.match(view, /作废送货单/);
 assert.match(view, /保留历史/);
 assert.match(view, /note\.voided_at/);
-assert.doesNotMatch(page, new RegExp(String.fromCharCode(92) + "n"));
-assert.doesNotMatch(view, new RegExp(String.fromCharCode(92) + "n"));
 const escapedNewline = String.fromCharCode(92) + "n";
 assert.ok(!page.includes(escapedNewline), "page source must not contain escaped line breaks");
 assert.ok(!view.includes(escapedNewline), "view source must not contain escaped line breaks");
