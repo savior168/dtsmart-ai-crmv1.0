@@ -21,6 +21,7 @@ type Allocation = { id: string; pi_number: string; system_pi_number: string; pi_
 type Payment = { id: string; amount_cny: number; paid_on: string; method: string; reference: string; documents_pending_at_payment: boolean | null; source?: "ACCOUNT" };
 type Note = { id: string; supplier_id: string; supplier_code: string; supplier_name: string;
   number_pending: boolean;
+  merged_into_id?: string | null; voided_at?: string | null; voided_by?: string | null; void_reason?: string | null;
   paper_verified: boolean; paper_previously_verified: boolean; paper_verified_at: string | null;
   return_pending_cny?: number; return_credit_cny?: number; return_credit_quantity?: number;
   settlement_cycle: string; settlement_days: number | null; settlement_terms_original?: string | null; note_number: string; document_date: string; updated_at: string;
