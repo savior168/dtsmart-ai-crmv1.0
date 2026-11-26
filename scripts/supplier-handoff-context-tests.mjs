@@ -7,6 +7,7 @@ const stockView = read("components/stock-order-detail-view.tsx");
 const returnApi = read("app/api/supplier-returns/route.ts");
 const returnView = read("components/supplier-returns-view.tsx");
 const returnPage = read("app/supplier-returns/page.tsx");
+const dateRange = read("components/ui/compact-date-range.tsx");
 const handoffMigration = read("supabase/migrations/20261124035249_supplier_notification_context_and_receipt_source_visibility.sql");
 
 assert.match(stockApi, /original_allocation_id,destination_supplier_id,destination_note_number/);
@@ -53,6 +54,16 @@ assert.match(returnView, /setActiveTab\("records"\)/,
 assert.match(returnView, /全部供应商/);
 assert.match(returnView, /按状态筛选退货记录/);
 assert.match(returnView, /搜索退货记录送货单或订单编号/);
+assert.match(returnView, /labelPlacement="above" className="w-full sm:col-span-2 xl:col-span-1"/,
+  "退货日期标签须与供应商、状态和关键词筛选统一置于控件上方");
+assert.match(returnView, /grid items-end gap-2 sm:grid-cols-2/,
+  "退货记录筛选控件须按底边对齐，不使用固定上边距模拟对齐");
+assert.match(returnView, /aria-label="刷新退货记录" className="inline-flex h-9[^"]*border[^"]*"/,
+  "刷新操作须使用清晰可访问的边框按钮样式");
+assert.doesNotMatch(returnView, /className="mt-4 h-10 rounded-lg border px-3 text-blue-700">清除筛选/,
+  "清除筛选不得通过固定上边距错位对齐");
+assert.match(dateRange, /labelPlacement\?: "inline" \| "above"/,
+  "统一日期范围组件须提供兼容现有横排和上方标签的布局方式");
 assert.match(returnView, /<CompactDateRange label="退货日期" fromLabel="退货开始日期" toLabel="退货结束日期"[\s\S]*presets=\{BUSINESS_DATE_PRESETS\}[\s\S]*onMonthRangeApply=/,
   "退货记录日期筛选须复用登记页的统一日期范围、快捷范围和按月选择组件");
 assert.match(returnView, /const \[noteFrom, setNoteFrom\][\s\S]*const \[returnFrom, setReturnFrom\][\s\S]*selectedReturnDatePreset/,
