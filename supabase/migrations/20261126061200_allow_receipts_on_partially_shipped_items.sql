@@ -104,7 +104,8 @@ begin
   end if;
   old_price := E'    update public.stock_order_items set procurement_cost = line.purchase_unit_price_cny,\n      procurement_cost_confirmed = true where id = item.id;';
   new_price := E'    if item.shipped_quantity = 0 then\n      update public.stock_order_items set procurement_cost = line.purchase_unit_price_cny,\n        procurement_cost_confirmed = true where id = item.id;\n    end if;';
-  old_progress := E'  result := public.record_stock_progress(p_stock_order_id, ''RECEIVE'', progress_changes,\n    p_expected_updated_at, nullif(btrim(coalesce(p_note, '''')), ''''));';
+  old_progress := $snippet$  result := public.record_stock_progress(p_stock_order_id, 'RECEIVE', progress_changes,
+    p_expected_updated_at, nullif(btrim(coalesce(p_note,'')), ''));$snippet$;
   new_progress := E'  perform set_config(''app.supplier_receipt_apply'', ''1'', true);\n' || old_progress
     || E'\n  perform set_config(''app.supplier_receipt_apply'', ''0'', true);';
   if (length(definition) - length(replace(definition, old_price, ''))) / length(old_price) <> 1

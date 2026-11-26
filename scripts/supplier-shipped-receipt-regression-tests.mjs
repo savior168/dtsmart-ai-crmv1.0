@@ -38,6 +38,7 @@ assert.match(migration, /item\.received_quantity \+ p_quantity > item\.quantity/
 assert.match(migration, /item\.received_quantity \+ line\.quantity > item\.quantity/);
 assert.match(migration, /if item\.shipped_quantity = 0 then[\s\S]*procurement_cost = p_purchase_unit_price_cny/);
 assert.match(migration, /if item\.shipped_quantity = 0 then[\s\S]*procurement_cost = line\.purchase_unit_price_cny/);
+assert.ok(migration.includes("coalesce(p_note,'')), ''));$snippet$"), "batch RPC replacement must match production formatting");
 assert.match(migration, /set_config\(''app\.supplier_receipt_apply'', ''1'', true\)/);
 assert.equal((migration.match(/set_config\(''app\.supplier_receipt_apply'', ''0'', true\)/g) || []).length, 2);
 
