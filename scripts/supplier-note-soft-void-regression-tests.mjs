@@ -11,7 +11,7 @@ const permissionMigration = readFileSync("supabase/migrations/20261126080000_sup
 
 assert.match(migration, /add column if not exists voided_at timestamptz/i);
 assert.match(migration, /void_supplier_delivery_note/i);
-assert.match(migration, /supplier\.documents\.void/);
+assert.match(migration, /supplier\.documents\.manage/);
 assert.match(migration, /supplier\.reconciliation\.manage/);
 assert.match(migration, /sum\(a\.quantity\)/i);
 assert.match(migration, /sum\(a\.amount_cny\)/i);
