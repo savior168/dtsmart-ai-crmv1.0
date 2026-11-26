@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { AppDialog } from "@/components/ui/app-dialog";
 import { AppSelect } from "@/components/ui/app-select";
 import { CompactDateRange } from "@/components/ui/compact-date-range";
@@ -283,10 +284,10 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
           className="rounded-lg bg-blue-700 px-4 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40">{busy ? "登记中…" : replacementOldId ? "原子更正并留痕" : "确认实物退货并留痕"}</button></div>
     </form> : null}
     </div> : null}
-    {activeTab === "records" ? <section id="supplier-return-records-panel" role="tabpanel" aria-labelledby="supplier-return-records-tab" tabIndex={0} className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-center justify-between"><div><h2 className="font-semibold">退货记录{canCredit ? "与财务核对" : ""}</h2><p className="mt-1 text-xs text-slate-500">记录筛选独立于登记条件；仅显示你有权限查看的记录。</p></div>
+    {activeTab === "records" ? <section id="supplier-return-records-panel" role="tabpanel" aria-labelledby="supplier-return-records-tab" tabIndex={0} className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">退货记录{canCredit ? "与财务核对" : ""}</h2><p className="mt-1 text-xs text-slate-500">记录筛选独立于登记条件；仅显示你有权限查看的记录。</p></div>
       <button type="button" onClick={() => void load(supplierId, noteId, noteSearch, noteFrom, noteTo, returnPage, deepLinkedReturnId,
-        returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch)} className="text-blue-700">刷新</button></div>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(160px,1fr)_minmax(145px,1fr)_minmax(180px,1.2fr)_minmax(470px,2.2fr)_auto]">
+        returnSupplierId, returnStatus, returnFrom, returnTo, returnSearch)} disabled={loading} aria-label="刷新退货记录" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm text-blue-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw size={15} className={loading ? "animate-spin" : ""} />刷新</button></div>
+      <div className="mt-3 grid items-end gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(160px,1fr)_minmax(145px,1fr)_minmax(180px,1.2fr)_minmax(470px,2.2fr)_auto]">
         <label className="text-xs text-slate-600">供应商<AppSelect value={returnSupplierId} onChange={(event) => { setReturnSupplierId(event.target.value); setReturnPage(1); setDeepLinkedReturnId(""); }}
           forceSearch aria-label="按供应商筛选退货记录（代码或名称）" className="mt-1 h-10 w-full rounded-lg border px-3">
           <option value="">全部供应商（代码或名称搜索）</option>{data.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.system_code} · {supplier.short_name || supplier.english_short_name || "未命名供应商"}{supplier.is_active ? "" : " · 已停用"}</option>)}
@@ -302,9 +303,9 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
           onToChange={(value) => updateReturnDateRange(returnFrom, value)}
           presets={BUSINESS_DATE_PRESETS} selectedPreset={selectedReturnDatePreset}
           onPresetChange={(value) => { if (value) { const range = businessDatePreset(value as BusinessDatePreset); updateReturnDateRange(range.from, range.to, value); } else updateReturnDateRange("", ""); }}
-          onMonthRangeApply={(range) => updateReturnDateRange(range.from, range.to)} className="mt-1 w-full sm:col-span-2 xl:col-span-1" />
+          onMonthRangeApply={(range) => updateReturnDateRange(range.from, range.to)} labelPlacement="above" className="w-full sm:col-span-2 xl:col-span-1" />
         <button type="button" onClick={() => { setReturnSupplierId(""); setReturnStatus(""); updateReturnDateRange("", ""); setReturnSearchDraft(""); setReturnSearch(""); }}
-          className="mt-4 h-10 rounded-lg border px-3 text-blue-700">清除筛选</button>
+          className="h-10 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 text-sm text-blue-700 hover:bg-slate-50">清除筛选</button>
       </div>
       <div className="mt-3 space-y-2">{!loading && data.returns.map((record) => <div key={record.id} className={`rounded-lg border p-3 ${record.id === deepLinkedReturnId ? "border-blue-300 bg-blue-50/40 ring-1 ring-blue-200" : ""}`}>
         <div className="flex flex-wrap justify-between gap-2"><div><span>供应商：</span><strong>{record.suppliers?.system_code || "未知代码"}</strong><span className="ml-1">{record.suppliers?.short_name || record.suppliers?.english_short_name || "未命名供应商"}</span>
