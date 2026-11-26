@@ -5,7 +5,7 @@ import { assertSupplierRoleAllowed } from "@/lib/auth/supplier-role-boundary";
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
-    const { supabase, account } = await requirePermission("supplier.documents.manage");
+    const { supabase, account } = await requirePermission("supplier.documents.void");
     assertSupplierRoleAllowed(account.role);
     if (!account.permissions.includes("supplier.documents.view") && account.role !== "ADMIN") {
       throw new Error("无送货单凭证查看权限");
