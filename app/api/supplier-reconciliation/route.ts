@@ -111,7 +111,7 @@ export async function GET(request: NextRequest) {
     }
     const financeData = { ...data };
     delete financeData.legacy_unlinked;
-    return NextResponse.json({ ...financeData, can_view_documents: canViewDocuments, can_manage_documents: hasPermission(account, "supplier.documents.manage"), notes: notes.map((note) => ({
+    return NextResponse.json({ ...financeData, can_view_documents: canViewDocuments, can_manage_documents: hasPermission(account, "supplier.documents.manage"), can_void_documents: hasPermission(account, "supplier.documents.void"), notes: notes.map((note) => ({
       ...note, note_number: !canViewDocuments ? "无权限查看" : pendingById.get(note.id)?.number_pending ? "待补送货单号" : (note as { note_number?: string }).note_number,
       number_pending: Boolean(pendingById.get(note.id)?.number_pending),
       merged_into_id: pendingById.get(note.id)?.merged_into_id || null,

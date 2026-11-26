@@ -6,5 +6,5 @@ export default async function SupplierReconciliationPage() {
   const { account } = await protectPage("supplier.reconciliation.view");
   return <SupplierReconciliationView canRecordPayment={hasPermission(account, "supplier.reconciliation.manage")}
     canViewAccount={account.role === "FINANCE" || account.role === "ADMIN"}
-    canManageDocuments={hasPermission(account, "supplier.documents.manage")} />;
+    canVoidDocuments={hasPermission(account, "supplier.documents.void")} />;
 }
