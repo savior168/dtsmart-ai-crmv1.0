@@ -33,6 +33,7 @@ assert.match(view, /作废送货单/);
 assert.match(view, /保留历史/);
 assert.match(view, /note\.voided_at/);
 const escapedNewline = String.fromCharCode(92) + "n";
+assert.ok(!migration.includes(escapedNewline), "migration must not contain escaped line breaks");
 assert.ok(!page.includes(escapedNewline), "page source must not contain escaped line breaks");
 assert.ok(!view.includes(escapedNewline), "view source must not contain escaped line breaks");
 console.log("Supplier delivery note soft-void regression tests passed");
