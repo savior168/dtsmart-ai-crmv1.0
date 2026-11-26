@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 const migration = readFileSync("supabase/migrations/20261126070000_supplier_delivery_note_soft_void.sql", "utf8");
 const api = readFileSync("app/api/supplier-reconciliation/notes/[id]/void/route.ts", "utf8");
 const reportApi = readFileSync("app/api/supplier-reconciliation/route.ts", "utf8");
-const view = readFileSync("components/supplier-reconciliation-view.tsx", "utf8");\nconst page = readFileSync("app/supplier-reconciliation/page.tsx", "utf8");
+const view = readFileSync("components/supplier-reconciliation-view.tsx", "utf8");
+const page = readFileSync("app/supplier-reconciliation/page.tsx", "utf8");
 
 assert.match(migration, /add column if not exists voided_at timestamptz/i);
 assert.match(migration, /void_supplier_delivery_note/i);
@@ -30,5 +31,5 @@ assert.match(reportApi, /voided_at/);
 assert.match(view, /回货已全额冲正 · 不适用纸单核对/);
 assert.match(view, /作废送货单/);
 assert.match(view, /保留历史/);
-assert.match(view, /note\.voided_at/);
+assert.match(view, /note\.voided_at/);\nassert.doesNotMatch(page, new RegExp(String.fromCharCode(92) + "n"));\nassert.doesNotMatch(view, new RegExp(String.fromCharCode(92) + "n"));
 console.log("Supplier delivery note soft-void regression tests passed");
