@@ -1,0 +1,282 @@
+import { NextRequest, NextResponse } from "next/server";
+import { authErrorStatus, hasPermission, requirePermission } from "@/lib/auth/current-user";
+import { summarizePiFinance, type PiCostSource, type PiFinanceEntry } from "@/lib/finance/pi-finance";
+import { loadPiCostReviewHash } from "@/lib/finance/pi-cost-review";
+import { assessPiPayment } from "@/lib/finance/pi-payment-status";
+import { sqlErrorMessage } from "@/lib/sales-flow";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const date = /^\d{4}-\d{2}-\d{2}$/;
+const currencyCode = /^[A-Z]{3}$/;
+const money = (value: unknown) => typeof value === "number" && Number.isFinite(value)
+  && value > 0 && value <= 99999999999999.99
+  && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+
+async function insertEntry(admin: ReturnType<typeof createAdminClient>, row: Record<string, unknown>) {
+  const { data, error } = await admin.from("pi_finance_entries").insert(row).select("id").single();
+  if (!error) return data;
+  if (error.code !== "23505") throw error;
+  const existing = await admin.from("pi_finance_entries").select("id,created_by,sales_order_id,entry_kind,entry_date,currency,direction,reverses_entry_id,amount,amount_cny,applied_order_amount,payment_account_id,reference_number,item_name,note")
+    .eq("request_id", String(row.request_id)).maybeSingle();
+  if (existing.error) throw existing.error;
+  const saved = existing.data;
+  if (saved && saved.created_by === row.created_by && saved.sales_order_id === row.sales_order_id
+    && saved.entry_kind === row.entry_kind && saved.direction === row.direction
+    && saved.entry_date === row.entry_date && saved.currency === row.currency
+    && saved.reverses_entry_id === (row.reverses_entry_id ?? null)
+    && Number(saved.amount) === Number(row.amount)
+    && Number(saved.amount_cny) === Number(row.amount_cny)
+    && Number(saved.applied_order_amount || 0) === Number(row.applied_order_amount || 0)
+    && saved.payment_account_id === (row.payment_account_id ?? null)
+    && saved.reference_number === (row.reference_number ?? null)
+    && saved.item_name === (row.item_name ?? null)
+    && saved.note === (row.note ?? null)) {
+    return { id: saved.id };
+  }
+  throw new Error("该流水请求已登记或原流水已冲正，请刷新核对");
+}
+
+async function readAll<T>(makeQuery: (offset: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+  const rows: T[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const result = await makeQuery(offset);
+    if (result.error) throw result.error;
+    rows.push(...(result.data || []));
+    if (!result.data || result.data.length < 1000) break;
+  }
+  return rows;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const { account } = await requirePermission("finance.ledger.view");
+    const admin = createAdminClient();
+    const orderId = request.nextUrl.searchParams.get("order_id") || "";
+    const search = (request.nextUrl.searchParams.get("search") || "").trim();
+    if (orderId && !uuid.test(orderId) || search && !/^[\p{L}\p{N}\s._-]{1,80}$/u.test(search)) {
+      throw new Error("PI编号或搜索条件无效");
+    }
+    if (request.nextUrl.searchParams.get("overview") === "legacy") {
+      const orders = await readAll<{ id: string; order_number: string; currency: string }>((offset) => {
+        let query = admin.from("sales_orders").select("id,order_number,currency")
+          .eq("payment_shipment_control_required", false)
+          .neq("status", "DRAFT").neq("status", "CANCELLED")
+          .order("id").range(offset, offset + 999);
+        if (!hasPermission(account, "finance.ledger.data_all")) query = query.eq("sales_user_id", account.id);
+        return query;
+      });
+      const recorded = new Map<string, Map<string, number>>();
+      for (let start = 0; start < orders.length; start += 40) {
+        const ids = orders.slice(start, start + 40).map((order) => order.id);
+        const entries = await readAll<{ sales_order_id: string; entry_kind: string; direction: number }>((offset) => admin
+          .from("pi_finance_entries").select("sales_order_id,entry_kind,direction")
+          .in("sales_order_id", ids).order("id").range(offset, offset + 999));
+        for (const entry of entries) {
+          if (!recorded.has(entry.sales_order_id)) recorded.set(entry.sales_order_id, new Map());
+          const kinds = recorded.get(entry.sales_order_id)!;
+          kinds.set(entry.entry_kind, (kinds.get(entry.entry_kind) || 0) + Number(entry.direction));
+        }
+      }
+      const missing = (kind: string) => orders.filter((order) => (recorded.get(order.id)?.get(kind) || 0) <= 0);
+      const sample = (items: typeof orders) => items.slice(0, 10);
+      const receipts = missing("RECEIPT");
+      const logistics = missing("INTERNATIONAL_LOGISTICS");
+      const other = missing("OTHER_COST");
+      return NextResponse.json({ historical_count: orders.length,
+        receipt: { count: receipts.length, examples: sample(receipts) },
+        logistics: { count: logistics.length, examples: sample(logistics) },
+        other: { count: other.length, examples: sample(other) } });
+    }
+    if (!orderId) {
+      let query = admin.from("sales_orders")
+        .select("id,order_number,customer_short_name,currency,total_amount,confirmed_at")
+        .neq("status", "DRAFT").neq("status", "CANCELLED").order("confirmed_at", { ascending: false })
+        .order("id", { ascending: false }).limit(30);
+      if (!hasPermission(account, "finance.ledger.data_all")) query = query.eq("sales_user_id", account.id);
+      if (search) query = query.ilike("order_number", `%${search}%`);
+      const { data, error } = await query;
+      if (error) throw error;
+      return NextResponse.json({ orders: data || [] });
+    }
+    const { data: order, error: orderError } = await admin.from("sales_orders")
+      .select("id,order_number,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,status,pi_revision,confirmed_at,sales_user_id")
+      .eq("id", orderId).maybeSingle();
+    if (orderError) throw orderError;
+    if (!order) return NextResponse.json({ error: "PI不存在" }, { status: 404 });
+    if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
+    const { data: stock, error: stockError } = await admin.from("stock_orders")
+      .select("id,status").eq("sales_order_id", orderId).maybeSingle();
+    if (stockError) throw stockError;
+    const stockId = stock?.id || "";
+    const [{ data: stockLines, error: lineError }, { data: expenses, error: expenseError }] = stockId
+      ? await Promise.all([
+        admin.from("stock_order_items").select("id,line_number,item_name,quantity,shipped_quantity,pi_amendment_cancelled_at")
+          .eq("stock_order_id", stockId).is("pi_amendment_cancelled_at", null),
+        admin.from("stock_order_expenses")
+          .select("packaging_cost_cny,shipping_expenses_cny,procurement_expenses_cny")
+          .eq("stock_order_id", stockId).maybeSingle(),
+      ]) : [{ data: [], error: null }, { data: null, error: null }];
+    if (lineError) throw lineError;
+    if (expenseError) throw expenseError;
+    const lineIds = (stockLines || []).map((line) => line.id);
+    const sources: PiCostSource[] = [];
+    for (let index = 0; index < lineIds.length; index += 50) {
+      sources.push(...await readAll<PiCostSource>((offset) => admin
+        .from("supplier_receipt_allocations")
+        .select("stock_order_item_id,quantity,purchase_unit_price_cny,warehouse_actual_unit_cost_cny")
+        .in("stock_order_item_id", lineIds.slice(index, index + 50))
+        .order("id").range(offset, offset + 999)));
+    }
+    const entries = await readAll<PiFinanceEntry & { id: string; request_id: string; entry_date: string;
+      currency: string; amount: number; payment_account_id: string | null; reference_number: string | null;
+      item_name: string | null; note: string | null; reverses_entry_id: string | null;
+      created_by: string; created_at: string }>((offset) => admin.from("pi_finance_entries")
+      .select("id,request_id,entry_kind,entry_date,currency,amount,amount_cny,applied_order_amount,payment_account_id,reference_number,item_name,note,direction,reverses_entry_id,created_by,created_at")
+      .eq("sales_order_id", orderId).order("created_at", { ascending: true }).order("id")
+      .range(offset, offset + 999));
+    const { data: accounts, error: accountsError } = await admin.from("pi_payment_accounts")
+      .select("id,label,currency").eq("active", true).order("label");
+    if (accountsError) throw accountsError;
+    const summary = summarizePiFinance({
+      orderAmount: Number(order.total_amount), orderTotalCny: order.total_cny == null ? null : Number(order.total_cny),
+      lines: (stockLines || []).map((line) => ({ id: line.id, quantity: Number(line.quantity) })),
+      sources: sources.map((source) => ({ ...source, quantity: Number(source.quantity),
+        purchase_unit_price_cny: Number(source.purchase_unit_price_cny),
+        warehouse_actual_unit_cost_cny: source.warehouse_actual_unit_cost_cny == null ? null : Number(source.warehouse_actual_unit_cost_cny) })),
+      warehouseExpenses: expenses ? { packaging_cny: Number(expenses.packaging_cost_cny),
+        shipping_cny: Number(expenses.shipping_expenses_cny), other_cny: Number(expenses.procurement_expenses_cny) } : null,
+      entries: entries.map((entry) => ({ entry_kind: entry.entry_kind, direction: Number(entry.direction),
+        amount_cny: Number(entry.amount_cny), applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
+      allShipped: Boolean(stockLines?.length && stockLines.every((line) => Number(line.shipped_quantity) >= Number(line.quantity))),
+    });
+    const canViewNetProfit = hasPermission(account, "finance.net_profit.view");
+    const { data: shipmentPolicy, error: policyError } = await admin.from("pi_shipment_policy")
+      .select("allow_partial_paid_handoff").eq("id", true).single();
+    if (policyError) throw policyError;
+    const paymentStatus = assessPiPayment({ id: order.id, currency: order.currency,
+      total_amount: Number(order.total_amount), payment_shipment_control_required: order.payment_shipment_control_required }, entries.filter((entry) => entry.entry_kind === "RECEIPT")
+      .map((entry) => ({ sales_order_id: order.id, currency: entry.currency,
+        direction: Number(entry.direction), applied_order_amount: entry.applied_order_amount })),
+      shipmentPolicy.allow_partial_paid_handoff);
+    const reviewHash = await loadPiCostReviewHash(admin, orderId);
+    const { data: latestReview, error: reviewError } = await admin.from("pi_finance_cost_reviews")
+      .select("snapshot_hash,reviewed_at").eq("sales_order_id", orderId)
+      .order("reviewed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (reviewError) throw reviewError;
+    return NextResponse.json({ order, entries, payment_accounts: accounts || [], payment_status: paymentStatus,
+      cost_review: { reviewed: latestReview?.snapshot_hash === reviewHash,
+        snapshot_hash: hasPermission(account, "finance.expenses.manage") ? reviewHash : null,
+        reviewed_at: latestReview?.snapshot_hash === reviewHash ? latestReview.reviewed_at : null },
+      summary: {
+      ...summary,
+      actual_purchase_cost_cny: canViewNetProfit ? summary.actual_purchase_cost_cny : null,
+      net_profit_cny: canViewNetProfit ? summary.net_profit_cny : null,
+    }, can_view_net_profit: canViewNetProfit,
+    can_record_receipt: hasPermission(account, "finance.receipts.manage"),
+    can_record_expense: hasPermission(account, "finance.expenses.manage") });
+  } catch (error) {
+    const message = sqlErrorMessage(error, "PI财务数据加载失败");
+    return NextResponse.json({ error: message }, { status: authErrorStatus(message) || 400 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    await requirePermission("finance.ledger.view");
+    const body = await request.json() as Record<string, unknown>;
+    if (body.action !== "REVERSE" && body.action !== "RECORD" && body.action !== "CONFIRM_COSTS") throw new Error("流水操作类型无效");
+    const action = body.action;
+    const admin = createAdminClient();
+    if (action === "CONFIRM_COSTS") {
+      const { account } = await requirePermission("finance.expenses.manage");
+      const orderId = String(body.sales_order_id || "");
+      const expectedHash = String(body.expected_snapshot_hash || "");
+      if (!uuid.test(orderId) || !/^[0-9a-f]{64}$/.test(expectedHash)) throw new Error("财务核齐信息无效");
+      const { data: order, error: orderError } = await admin.from("sales_orders")
+        .select("id,status,sales_user_id").eq("id", orderId).maybeSingle();
+      if (orderError) throw orderError;
+      if (!order || order.status === "DRAFT" || order.status === "CANCELLED") throw new Error("PI不存在或不可核齐");
+      if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
+      const currentHash = await loadPiCostReviewHash(admin, orderId);
+      if (currentHash !== expectedHash) throw new Error("PI或费用数据已更新，请刷新后重新核对");
+      const { data, error } = await admin.from("pi_finance_cost_reviews")
+        .insert({ sales_order_id: orderId, snapshot_hash: currentHash, reviewed_by: account.id })
+        .select("id").single();
+      if (error) throw error;
+      return NextResponse.json({ review: data }, { status: 201 });
+    }
+    if (action === "REVERSE") {
+      const entryId = String(body.entry_id || "");
+      const requestId = String(body.request_id || "");
+      const reason = String(body.reason || "").trim();
+      if (!uuid.test(entryId) || !uuid.test(requestId) || reason.length < 2 || reason.length > 500) throw new Error("请选择原流水并填写冲正原因");
+      const { data: original, error: originalError } = await admin.from("pi_finance_entries")
+        .select("*").eq("id", entryId).maybeSingle();
+      if (originalError) throw originalError;
+      if (!original || original.direction !== 1) throw new Error("原流水不存在或不能冲正");
+      const { account } = await requirePermission(original.entry_kind === "RECEIPT" ? "finance.receipts.manage" : "finance.expenses.manage");
+      if (!hasPermission(account, "finance.ledger.data_all")) {
+        const owner = await admin.from("sales_orders").select("sales_user_id").eq("id", original.sales_order_id).single();
+        if (owner.error) throw owner.error;
+        if (owner.data.sales_user_id !== account.id) throw new Error("FORBIDDEN");
+      }
+      const data = await insertEntry(admin, {
+        request_id: requestId, sales_order_id: original.sales_order_id, entry_kind: original.entry_kind,
+        entry_date: new Date().toISOString().slice(0, 10), currency: original.currency,
+        amount: original.amount, amount_cny: original.amount_cny,
+        applied_order_amount: original.applied_order_amount, payment_account_id: original.payment_account_id,
+        reference_number: original.reference_number, item_name: original.item_name,
+        note: reason, direction: -1, reverses_entry_id: original.id, created_by: account.id,
+      });
+      return NextResponse.json({ entry: data }, { status: 201 });
+    }
+    const kind = String(body.entry_kind || "");
+    if (!["RECEIPT", "INTERNATIONAL_LOGISTICS", "OTHER_COST"].includes(kind)) throw new Error("请选择有效的流水类型");
+    const { account } = await requirePermission(kind === "RECEIPT" ? "finance.receipts.manage" : "finance.expenses.manage");
+    const orderId = String(body.sales_order_id || "");
+    const requestId = String(body.request_id || "");
+    const entryDate = String(body.entry_date || "");
+    const currency = String(body.currency || "").toUpperCase();
+    const itemName = String(body.item_name || "").trim();
+    const reference = String(body.reference_number || "").trim();
+    const note = String(body.note || "").trim();
+    const amount = body.amount;
+    const amountCny = body.amount_cny;
+    const applied = body.applied_order_amount;
+    if (!uuid.test(orderId) || !uuid.test(requestId) || !date.test(entryDate)
+      || !currencyCode.test(currency) || !money(amount) || !money(amountCny)
+      || note.length > 500 || reference.length > 120
+      || kind === "RECEIPT" && !money(applied)
+      || kind === "OTHER_COST" && (itemName.length < 2 || itemName.length > 100)
+      || kind !== "OTHER_COST" && itemName.length > 0) throw new Error("请填写有效的日期、金额、币种及费用项目");
+    const { data: order, error: orderError } = await admin.from("sales_orders")
+      .select("id,status,currency,sales_user_id").eq("id", orderId).maybeSingle();
+    if (orderError) throw orderError;
+    if (!order || order.status === "CANCELLED") throw new Error("PI不存在或已取消");
+    if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
+    if (kind === "RECEIPT" && (currency !== order.currency || applied !== amount)) {
+      throw new Error(`客户回款须按PI币种 ${order.currency} 登记，抵扣金额须与本次回款原币金额一致`);
+    }
+    const paymentAccountId = kind === "RECEIPT" && body.payment_account_id ? String(body.payment_account_id) : null;
+    if (paymentAccountId && !uuid.test(paymentAccountId)) throw new Error("收款账户无效");
+    if (paymentAccountId) {
+      const { data: paymentAccount, error } = await admin.from("pi_payment_accounts")
+        .select("id").eq("id", paymentAccountId).maybeSingle();
+      if (error) throw error;
+      if (!paymentAccount) throw new Error("收款账户不存在");
+    }
+    const data = await insertEntry(admin, {
+      request_id: requestId, sales_order_id: orderId, entry_kind: kind, entry_date: entryDate,
+      currency, amount, amount_cny: amountCny,
+      applied_order_amount: kind === "RECEIPT" ? applied : null,
+      payment_account_id: paymentAccountId, reference_number: reference || null,
+      item_name: kind === "OTHER_COST" ? itemName : null, note: note || null,
+      direction: 1, created_by: account.id,
+    });
+    return NextResponse.json({ entry: data }, { status: 201 });
+  } catch (error) {
+    const message = sqlErrorMessage(error, "PI财务流水保存失败");
+    return NextResponse.json({ error: message }, { status: authErrorStatus(message) || 400 });
+  }
+}

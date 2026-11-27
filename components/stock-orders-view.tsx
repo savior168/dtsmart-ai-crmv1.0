@@ -17,11 +17,13 @@ import { COUNTRY_OPTIONS } from "@/lib/countries";
 import { downloadFilteredExport } from "@/lib/ui/download-filtered-export";
 import { RowActionItem, RowActionMenu } from "@/components/ui/row-action-menu";
 import { StockProgressCell } from "@/components/stock-progress-cell";
+import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
+import type { PiPaymentStatusView } from "@/lib/finance/pi-payment-status";
 import { STOCK_EXECUTING_STATUSES, type StockProgress } from "@/lib/stock-progress";
 import { batchExportFilename, documentExportFilename } from "@/lib/export-file-name";
 import { fetchAllStockRemediationRows } from "@/lib/stock-remediation-queue";
 
-type Row = { id:string; sales_order_id:string; stock_number:string; order_number:string; warehouse_reference_number:string|null; customer_short_name:string; customer_name:string|null; customer_detail_id:string|null; destination_country:string|null; status:StockOrderStatus; progress:StockProgress; status_note:string|null; stocking_requirements:string|null; expected_ready_at:string; created_at:string; updated_at:string; sales?:{name?:string|null;email?:string}|null; preparer?:{name?:string|null;email?:string}|null };
+type Row = { id:string; sales_order_id:string; stock_number:string; order_number:string; warehouse_reference_number:string|null; customer_short_name:string; customer_name:string|null; customer_detail_id:string|null; destination_country:string|null; status:StockOrderStatus; progress:StockProgress; payment_status?:PiPaymentStatusView|null; status_note:string|null; stocking_requirements:string|null; expected_ready_at:string; created_at:string; updated_at:string; sales?:{name?:string|null;email?:string}|null; preparer?:{name?:string|null;email?:string}|null };
 type Payload = { data:Row[]; count:number; profile:{role:string}; can_view_all:boolean; can_view_pi:boolean; can_export:boolean; can_preview:boolean; can_view_documents:boolean };
 const STOCK_FILTER_STATUSES: StockOrderStatus[] = ["DRAFT", "WAITING", "PREPARING", "RECEIVED", "SORTING", "READY_TO_SHIP", "SHIPPED", "SHORTAGE", "CANCELLED", "READY"];
 const initialStockStatuses = (value: string): string[] => value === "ACTIVE" ? [...STOCK_EXECUTING_STATUSES] : value === "OTHER" ? ["DRAFT", "CANCELLED", "READY"] : STOCK_FILTER_STATUSES.includes(value as StockOrderStatus) ? [value] : [];
@@ -129,7 +131,7 @@ export function StockOrdersView({initialFilters={},canFilterOwner=false}:{initia
   function toggleSort(key:string){setSortDir(sortBy===key&&sortDir==="asc"?"desc":"asc");setSortBy(key);setPage(1)}
   function SortHeader({label,column}:{label:string;column:string}){return <th aria-sort={sortBy===column?sortDir==="asc"?"ascending":"descending":"none"} className="px-4 py-3 font-medium"><button type="button" onClick={()=>toggleSort(column)} className="inline-flex items-center gap-1 whitespace-nowrap hover:text-blue-700">{label}{sortBy===column?sortDir==="asc"?<ArrowUp size={13}/>:<ArrowDown size={13}/>:<ArrowUpDown size={13} className="text-slate-400"/>}</button></th>}
   const canFilterCreator=canFilterOwner;
-  const tableColumns=12+Number(Boolean(data?.can_export));
+  const tableColumns=13+Number(Boolean(data?.can_export));
   return <main className="p-4 lg:p-6"><div className="mx-auto max-w-[1660px]">
     <header><h1 className="flex items-center gap-2 text-2xl font-bold"><ShoppingCart className="text-blue-600"/>采购管理</h1><div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"><p className="text-sm text-slate-500">销售员通过PI订单提交备货需求；仓库员完善备货信息并更新备货进度。备货状态不记录库存。</p>{pendingRemediationCount > 0 ? <Link href="/stock-orders/missing-documents" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1 text-sm font-medium text-amber-900 hover:bg-amber-100">待补录备货单 {pendingRemediationCount} 张</Link> : null}</div></header>
     <AppFilterBar>
@@ -154,6 +156,7 @@ export function StockOrdersView({initialFilters={},canFilterOwner=false}:{initia
           <th className="px-4 py-3 font-medium">目的国家</th>
           <SortHeader label="流程状态" column="status"/>
           <th className="w-[360px] min-w-[352px] px-4 py-3 font-medium">备货进度</th>
+          <th className="whitespace-nowrap px-3 py-3 font-medium">发货状态</th>
           <th className="px-4 py-3 font-medium">所属销售员</th>
           <th className="px-4 py-3 font-medium">制单人</th>
           <SortHeader label="创建时间" column="created_at"/>
@@ -169,6 +172,7 @@ export function StockOrdersView({initialFilters={},canFilterOwner=false}:{initia
             <td className="px-4 py-3"><CountryLabel value={row.destination_country}/></td>
             <td className="px-4 py-3"><AppStatusBadge status={row.status}>{row.status==="DRAFT"&&row.warehouse_reference_number?"已撤回，待重新提交":row.status==="DRAFT"?"备货草稿（待完善）":STOCK_STATUS_LABELS[row.status]}</AppStatusBadge></td>
             <td className="w-[360px] min-w-[352px] px-4 py-3">{row.status==="DRAFT"?<span className="text-xs text-slate-500">{row.warehouse_reference_number?"已撤回（历史）":"未提交"}</span>:<StockProgressCell progress={row.progress}/>}</td>
+            <td className="px-3 py-3"><PiPaymentStatusBadge payment={row.payment_status} inactive={["DRAFT","CANCELLED"].includes(row.status)}/></td>
             <td className="px-4 py-3">{row.sales?.name||row.sales?.email||"-"}</td>
             <td className="px-4 py-3">{row.preparer?.name||row.preparer?.email||"未记录"}</td>
             <td className="px-4 py-3 text-xs text-slate-500">{new Date(row.created_at).toLocaleString("zh-CN")}</td>

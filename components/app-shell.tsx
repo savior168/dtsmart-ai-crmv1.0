@@ -23,6 +23,7 @@ import {
   Sun,
   UserRound,
   UsersRound,
+  WalletCards,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -68,11 +69,12 @@ const menu = [
     { label: "备货单", href: "/stock-orders", permission: "stock.view" },
     { label: "供应商档案", href: "/suppliers", permission: "suppliers.view" },
     { label: "供应商退货", href: "/supplier-returns", permission: "suppliers.returns.view" },
-    { label: "供应商对账", href: "/supplier-reconciliation", permission: "supplier.reconciliation.view" },
   ] },
-  { label: "PI财务设置", icon: Settings, defaultHref: "/settings/pi-exchange-rates", children: [
-    { label: "汇率设置", href: "/settings/pi-exchange-rates", permission: "pi.rates.view" },
-    { label: "收款账户", href: "/settings/pi-payment-accounts", permission: "pi.accounts.view" },
+  { label: "财务管理", icon: WalletCards, defaultHref: "/finance/ledger", children: [
+    { label: "客户回款", href: "/finance/ledger", permission: "finance.ledger.view" },
+    { label: "供应商对账", href: "/supplier-reconciliation", permission: "supplier.reconciliation.view" },
+    { label: "退货财务核对", href: "/finance/supplier-returns", permission: "suppliers.returns.view" },
+    { label: "财务设置", href: "/finance/settings", permission: "pi.rates.view" },
   ] },
   { label: "报表中心", href: "/reports", icon: BarChart3, permission: "reports.view" },
   { label: "通知中心", href: "/notifications", icon: Bell, permission: "notifications.view" },
@@ -135,11 +137,14 @@ const pageTitles: Array<[RegExp, string]> = [
   [/^\/stock-orders$/, "采购管理 / 备货单"],
   [/^\/suppliers$/, "采购管理 / 供应商档案"],
   [/^\/supplier-returns$/, "采购管理 / 供应商退货"],
-  [/^\/supplier-reconciliation$/, "采购管理 / 供应商对账"],
+  [/^\/supplier-reconciliation$/, "财务管理 / 供应商对账"],
+  [/^\/finance\/ledger$/, "财务管理 / 客户回款"],
+  [/^\/finance\/supplier-returns$/, "财务管理 / 退货财务核对"],
+  [/^\/finance\/settings$/, "财务管理 / 财务设置"],
   [/^\/reports$/, "报表中心"],
   [/^\/settings\/costs$/, "系统管理 / 费用中心"],
-  [/^\/settings\/pi-exchange-rates$/, "PI财务设置 / 汇率设置"],
-  [/^\/settings\/pi-payment-accounts$/, "PI财务设置 / 收款账户"],
+  [/^\/settings\/pi-exchange-rates$/, "财务管理 / 汇率设置"],
+  [/^\/settings\/pi-payment-accounts$/, "财务管理 / 收款账户"],
   [/^\/notifications$/, "通知中心"],
   [/^\/profile$/, "个人中心 / 账号资料"],
   [/^\/settings\/users$/, "系统管理 / 用户管理"],
@@ -764,7 +769,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         {menu.map((item) => {
           const Icon = item.icon;
           if ("children" in item) {
-            const children = item.children.filter((child) => canSeePermission(child.permission));
+            const children = item.children.filter((child) => child.href === "/finance/settings"
+              ? canSeePermission("pi.rates.view") || canSeePermission("pi.accounts.view")
+              : child.href === "/supplier-returns"
+                ? canSeePermission("suppliers.returns.view") && canSeePermission("suppliers.returns.manage")
+                : canSeePermission(child.permission));
             if (!children.length) return null;
             const selected = children.some((child) => !("disabled" in child && child.disabled) && isActive(path, child.href, fromPool));
             const expanded = !collapsed && (expandedGroups.has(item.label) || selected);

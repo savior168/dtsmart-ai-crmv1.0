@@ -12,8 +12,8 @@ assert.doesNotMatch(currentUserAuth, /definition\.data\?\.assignment_enabled/,
   "existing assignment must not depend on assignment_enabled");
 assert.match(currentUserAuth, /const overrides = await admin\.from\("user_permission_overrides"\)[\s\S]*?if \(overrides\.error\) throw new Error\("AUTHORIZATION_UNAVAILABLE"\)[\s\S]*?const denied = new Set/,
   "user override read failures must fail closed so DENY rules cannot be skipped");
-assert.match(read("app/api/reports/sales/performance/route.ts"), /hasPermission\(account, "sales\.performance\.actual_profit\.view"\)/,
-  "实际毛利和纯利必须在服务端按独立数据权限判定，不能仅靠角色或前端隐藏");
+assert.match(read("app/api/reports/sales/performance/route.ts"), /hasPermission\(account, "finance\.net_profit\.view"\)/,
+  "实际采购成本与纯利必须在服务端按独立数据权限判定，不能仅靠角色或前端隐藏");
 assert.match(permissionCatalog, /export function normalizeRole[\s\S]*throw new Error\("UNKNOWN_ROLE"\)/, "未知角色必须拒绝登录，不能默认为销售员");
 const sidebar = read("components/app-shell.tsx");
 assert.match(read("components/password-auth-form.tsx"), /function goToApp\(\) \{[\s\S]*?router\.replace\("\/"\)/, "登录成功应先进入按当前账号权限选路的首页");
@@ -39,7 +39,8 @@ for (const [, href, permission] of sidebar.matchAll(/href: "(\/[^"]*)"[^\n]*perm
     if (existsSync(resolve(process.cwd(), layout))) guards.push(read(layout));
   }
   const guarded = guards.some((source) => source.includes(`protectPage("${permission}")`)
-    || source.includes(`requirePermission("${permission}")`));
+    || source.includes(`requirePermission("${permission}")`)
+    || source.includes("protectAnyPage([") && source.includes(`"${permission}"`));
   if (href === "/" && permission === "dashboard.view") {
     const home = read(page);
     assert.match(home, /await protectAuthenticatedPage\(\)/, "首页必须由服务端验证登录状态");
@@ -64,8 +65,9 @@ for (const [code, page, api, method] of [
   if (page) assert.match(read(page), new RegExp(`requirePermission\\("${code.replaceAll(".", "\\.")}\\"\\)`), `${page} 必须校验页面权限`);
   if (api) assert.match(read(api), new RegExp(`export async function ${method}[\\s\\S]*requirePermission\\("${code.replaceAll(".", "\\.")}\\"\\)`), `${api} 必须校验操作权限`);
 }
-assert.match(sidebar, /href: "\/settings\/pi-exchange-rates", permission: "pi.rates.view"/, "汇率菜单必须使用独立页面权限");
-assert.match(sidebar, /href: "\/settings\/pi-payment-accounts", permission: "pi.accounts.view"/, "收款账户菜单必须使用独立页面权限");
+assert.match(sidebar, /href: "\/finance\/settings", permission: "pi.rates.view"/, "财务设置菜单必须受页面权限保护");
+assert.match(read("app/finance/settings/page.tsx"), /protectAnyPage\(\["pi\.rates\.view", "pi\.accounts\.view"\]\)/,
+  "财务设置子页签须分别保护汇率和账户权限");
 assert.match(permissionCatalog, /code: "system\.notifications\.view"[^\n]*core: true/, "通知与公告入口必须仅系统管理员可见");
 assert.match(read("app/api/admin/notifications/route.ts"), /requireAdmin\(\)/, "通知策略接口必须核验系统管理员");
 assert.match(read("app/api/admin/notifications/announcements/route.ts"), /requireAdmin\(\)/, "公告发布接口必须核验系统管理员");

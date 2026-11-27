@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { loadOrderCustomerNames } from "@/lib/order-customer-name";
 import { resolvePiRequirementAttachments } from "@/lib/orders/pi-requirement-attachment-view";
 import { summarizePiStockEvents } from "@/lib/orders/pi-stock-event-summary";
+import { loadPiPaymentStatuses } from "@/lib/finance/pi-payment-status-query";
 
 export async function GET(
   _: NextRequest,
@@ -137,7 +138,11 @@ export async function GET(
       : { data: [], error: null };
     if (warehouseCostActors.error) throw warehouseCostActors.error;
     const warehouseCostActorNames = new Map((warehouseCostActors.data || []).map((entry) => [entry.id, entry.name || entry.email || "已离职用户"]));
+    const paymentStatuses = await loadPiPaymentStatuses([{ id, currency: order.data.currency,
+      total_amount: Number(order.data.total_amount),
+      payment_shipment_control_required: order.data.payment_shipment_control_required }]);
     return NextResponse.json({
+      payment_status: paymentStatuses.get(id) || null,
       order: { ...order.data, owner: clerkOwner?.data || order.data.owner,
         preparer: preparer?.data || null, customer: {
         ...(needsRelatedFallback ? clerkCustomer?.data : order.data.customer),

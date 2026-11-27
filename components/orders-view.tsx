@@ -17,6 +17,8 @@ import { CountryLabel } from "@/components/country-label";
 import { downloadFilteredExport } from "@/lib/ui/download-filtered-export";
 import { RowActionItem, RowActionMenu } from "@/components/ui/row-action-menu";
 import { StockProgressCell } from "@/components/stock-progress-cell";
+import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
+import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { PI_EXECUTING_STATUSES, piOrderStatusLabel } from "@/lib/stock-progress";
 import { CompactDateRange } from "@/components/ui/compact-date-range";
 import type { StockProgress } from "@/lib/stock-progress";
@@ -45,6 +47,7 @@ type Row = {
   owner?: { name?: string | null; email?: string } | null;
   creator?: { name?: string | null; email?: string } | null;
   stock?: StockLink | StockLink[] | null;
+  payment_status?: PiPaymentStatus | null;
 };
 export function OrdersView({ initialFilters = {}, canFilterOwner = false, initialCanFilterCreator = false }: { initialFilters?: { status?: string; dateFrom?: string; dateTo?: string; creatorId?: string }; canFilterOwner?: boolean; initialCanFilterCreator?: boolean }) {
   const router = useRouter();
@@ -295,6 +298,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                     <SortHeader label="总金额" column="amount"/>
                     <SortHeader label="流程状态" column="status" className="min-w-[150px] whitespace-nowrap"/>
                     <th className="w-[360px] min-w-[352px] px-4 py-3 font-medium">备货进度</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium">发货状态</th>
                     <th className="min-w-[96px] whitespace-nowrap px-4 py-3 font-medium">所属销售员</th>
                     <th className="min-w-[96px] whitespace-nowrap px-4 py-3 font-medium">制单人</th>
                     <SortHeader label="创建时间" column="created_at"/>
@@ -325,6 +329,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                         <td className="min-w-[352px] px-4 py-3">{row.confirmation_method === "DIRECT_PI" && row.status === "DRAFT"
                           ? <span className="text-xs text-slate-500">{stock ? "已撤回（历史）" : "未提交"}</span>
                           : stock ? <StockProgressCell progress={stock.progress}/> : "—"}</td>
+                        <td className="px-3 py-3"><PiPaymentStatusBadge payment={row.payment_status} inactive={["DRAFT", "CANCELLED"].includes(row.status)} showRate/></td>
                         <td className="whitespace-nowrap px-4 py-3">{row.owner?.name || row.owner?.email || "-"}</td>
                         <td className="whitespace-nowrap px-4 py-3">{row.creator?.name || row.creator?.email || "未记录"}</td>
                         <td className="px-4 py-3 text-xs text-slate-500">

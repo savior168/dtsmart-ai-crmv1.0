@@ -25,6 +25,11 @@ const profit = actualOrderProfit([{ stock_order_item_id: "line-1", quantity: 5, 
 assert.equal(profit?.actual_gross_profit_cny, 60);
 assert.equal(profit?.actual_net_profit_cny, 40);
 assert.equal(profit?.actual_net_margin, 40, "net margin deducts all three fees exactly once");
+const fullPiProfit = actualOrderProfit([{ stock_order_item_id: "line-1", quantity: 5, sales_cny: 100, latest_cost_cny: 40 }], totals,
+  { packaging_cny: 2, shipping_cny: 3, other_cny: 1, finance_cny: 4 }, true, 120);
+assert.equal(fullPiProfit?.actual_gross_profit_cny, 60, "product gross profit excludes order-level customer charges");
+assert.equal(fullPiProfit?.actual_net_profit_cny, 56, "whole-PI net profit includes charges and deducts finance costs once");
+assert.equal(fullPiProfit?.net_sales_cny, 120);
 assert.equal(actualOrderProfit([{ stock_order_item_id: "line-1", quantity: 5, sales_cny: 0, latest_cost_cny: 40 }], totals,
   { packaging_cny: 0, shipping_cny: 0, other_cny: 0 }, true)?.actual_net_margin, null,
 "zero sales must not produce a misleading net margin");
