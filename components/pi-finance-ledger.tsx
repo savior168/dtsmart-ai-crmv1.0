@@ -8,10 +8,12 @@ import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } from "@/lib/reports/date-presets";
 
-type OrderBase = { id: string; order_number: string; warehouse_reference_number: string | null; customer_short_name: string; currency: string;
+type OrderBase = { id: string; order_number: string; warehouse_reference_number: string | null;
+  customer_name_snapshot: string | null; customer_short_name: string; currency: string;
   total_amount: number; total_cny: number | null; confirmed_at: string | null; created_at: string };
 type OrderOption = OrderBase & {
-  sales_user_name: string | null; summary: Summary;
+  sales_user_name: string | null; summary: Summary; cost_reviewed: boolean;
+  registration_status: "UNREGISTERED" | "PENDING_REVIEW" | "REVIEWED";
   settlement_month: string | null; settlement_updated_at: string | null;
   warehouse_costs: { packaging_cny: number; shipping_cny: number; other_cny: number;
     items: Array<{ type: string; name: string | null; amount_cny: number }> } | null };
@@ -32,10 +34,6 @@ type Detail = { order: OrderBase & { status: string }; entries: Entry[];
   summary: Summary; can_view_net_profit: boolean; can_record_receipt: boolean; can_record_expense: boolean;
   payment_accounts: Array<{ id: string; label: string; currency: string }> };
 type Kind = Entry["entry_kind"];
-type HistoricalOverview = { historical_count: number;
-  receipt: { count: number; examples: Array<{ id: string; order_number: string; currency: string }> };
-  logistics: { count: number; examples: Array<{ id: string; order_number: string; currency: string }> };
-  other: { count: number; examples: Array<{ id: string; order_number: string; currency: string }> } };
 const label: Record<Kind, string> = { RECEIPT: "客户回款", INTERNATIONAL_LOGISTICS: "国际物流费", OTHER_COST: "报销费用" };
 const amountText = (value: number | null) => value === null ? "待核算" : `CNY ${Number(value).toFixed(2)}`;
 const monthText = (value: string | null | undefined) => value ? value.slice(2, 7) : "—";
@@ -57,22 +55,21 @@ export function PiFinanceLedger() {
   const [confirmedTo, setConfirmedTo] = useState("");
   const [datePreset, setDatePreset] = useState("");
   const [salesUserId, setSalesUserId] = useState("");
+  const [registrationStatus, setRegistrationStatus] = useState("");
   const [salesPeople, setSalesPeople] = useState<Array<{ id: string; name: string; status: string }>>([]);
-  const [filters, setFilters] = useState({ search: "", from: "", to: "", salesUserId: "" });
+  const [filters, setFilters] = useState({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "" });
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [canRecord, setCanRecord] = useState(false);
+  const [canViewNetProfit, setCanViewNetProfit] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [historicalOverview, setHistoricalOverview] = useState<HistoricalOverview | null>(null);
-  const [overviewLoading, setOverviewLoading] = useState(false);
   const [kind, setKind] = useState<Kind>("RECEIPT");
   const [entryDate, setEntryDate] = useState(today);
-  const [currency, setCurrency] = useState("CNY");
   const [amount, setAmount] = useState("");
   const [amountCny, setAmountCny] = useState("");
   const [paymentAccountId, setPaymentAccountId] = useState("");
@@ -92,12 +89,14 @@ export function PiFinanceLedger() {
 
   const loadOrders = useCallback(async (currentFilters: typeof filters, currentPage: number) => {
     const params = new URLSearchParams({ search: currentFilters.search, from: currentFilters.from,
-      to: currentFilters.to, sales_user_id: currentFilters.salesUserId, page: String(currentPage) });
+      to: currentFilters.to, sales_user_id: currentFilters.salesUserId,
+      registration_status: currentFilters.registrationStatus, page: String(currentPage) });
     const response = await fetch(`/api/finance/pi-ledger?${params}`, { cache: "no-store" });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "PI列表加载失败");
     return { orders: body.orders as OrderOption[], total: Number(body.total) || 0,
       canRecord: body.can_record_receipt === true || body.can_record_expense === true,
+      canViewNetProfit: body.can_view_net_profit === true,
       salesPeople: body.sales_people as Array<{ id: string; name: string; status: string }> };
   }, []);
   const loadDetail = useCallback(async (id: string) => {
@@ -113,26 +112,18 @@ export function PiFinanceLedger() {
       const result = await loadOrders(filters, page);
       setOrders(result.orders || []); setTotal(result.total);
       setCanRecord(result.canRecord);
+      setCanViewNetProfit(result.canViewNetProfit);
       setSalesPeople(result.salesPeople || []);
     } catch (cause) {
       setError(`操作已保存，但列表刷新失败：${cause instanceof Error ? cause.message : "请重新查询"}`);
     }
   }
-  async function loadHistoricalOverview() {
-    setOverviewLoading(true); setError("");
-    try {
-      const response = await fetch("/api/finance/pi-ledger?overview=legacy", { cache: "no-store" });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "历史PI统计加载失败");
-      setHistoricalOverview(body);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "历史PI统计加载失败"); }
-    finally { setOverviewLoading(false); }
-  }
   useEffect(() => {
     let active = true;
-    setOrdersLoading(true); setOrders([]); setTotal(0); setCanRecord(false); setSalesPeople([]); setError("");
+    setOrdersLoading(true); setOrders([]); setTotal(0); setCanRecord(false); setCanViewNetProfit(false); setSalesPeople([]); setError("");
     void loadOrders(filters, page).then((result) => { if (active) { setOrders(result.orders || []); setTotal(result.total);
       setCanRecord(result.canRecord);
+      setCanViewNetProfit(result.canViewNetProfit);
       setSalesPeople(result.salesPeople || []); } })
       .catch((cause) => { if (active) setError(cause.message); })
       .finally(() => { if (active) setOrdersLoading(false); });
@@ -146,19 +137,17 @@ export function PiFinanceLedger() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [selectedId, loadDetail]);
-  function selectOrder(id: string, fallbackCurrency?: string) {
+  function selectOrder(id: string) {
     if (id && id === selectedId) return;
     if (id && document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
     detailRequest.current++; setDetail(null); setSelectedId(id); setReverseId(""); setReverseReason(""); setAmount(""); setAmountCny("");
     setCostsVerified(false);
-    const order = orders.find((item) => item.id === id);
-    setCurrency(order?.currency || fallbackCurrency || "CNY");
   }
   useEffect(() => {
     if (detail?.can_record_receipt === false && detail.can_record_expense) setKind("INTERNATIONAL_LOGISTICS");
   }, [detail?.can_record_receipt, detail?.can_record_expense]);
   useEffect(() => { pendingRecordRequest.current = null; },
-    [selectedId, kind, entryDate, currency, amount, amountCny, paymentAccountId, itemName, reference, note]);
+    [selectedId, kind, entryDate, amount, amountCny, paymentAccountId, itemName, reference, note]);
   useEffect(() => { pendingReverseRequest.current = null; }, [reverseId, reverseReason]);
   useEffect(() => { setCostsVerified(false); }, [detail?.cost_review.snapshot_hash]);
   useEffect(() => { setSettlementInput(detail?.settlement_month || ""); }, [detail?.settlement_month]);
@@ -184,7 +173,7 @@ export function PiFinanceLedger() {
     if (!selectedId) returnFocus.current?.focus();
   }, [selectedId]);
   function changeKind(next: Kind) {
-    setKind(next); setCurrency(next === "RECEIPT" ? detail?.order.currency || "CNY" : "CNY");
+    setKind(next);
     setAmount(""); setAmountCny(""); setItemName(""); setPaymentAccountId(""); setError("");
   }
   async function submit() {
@@ -195,8 +184,9 @@ export function PiFinanceLedger() {
       pendingRecordRequest.current = requestId;
       const response = await fetch("/api/finance/pi-ledger", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "RECORD", request_id: requestId, sales_order_id: detail.order.id,
-          entry_kind: kind, entry_date: entryDate, currency: currency.trim().toUpperCase(), amount: Number(amount),
-          amount_cny: Number(amountCny), applied_order_amount: kind === "RECEIPT" ? Number(amount) : null,
+          entry_kind: kind, entry_date: entryDate, currency: kind === "RECEIPT" ? detail.order.currency : "CNY", amount: Number(amount),
+          amount_cny: kind !== "RECEIPT" || detail.order.currency === "CNY" ? Number(amount) : Number(amountCny),
+          applied_order_amount: kind === "RECEIPT" ? Number(amount) : null,
           payment_account_id: kind === "RECEIPT" ? paymentAccountId || null : null,
           item_name: kind === "OTHER_COST" ? itemName : null, reference_number: reference, note }) });
       const body = await response.json();
@@ -261,11 +251,11 @@ export function PiFinanceLedger() {
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
         event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo,
-          salesUserId: salesUserId === "all" ? "" : salesUserId });
+          salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus });
         selectOrder("");
       }}>
-        <label className="min-w-[220px] flex-1 text-xs font-medium text-slate-600">PI订单号或客户简称
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="输入D开头订单号或客户简称"
+        <label className="min-w-[220px] flex-1 text-xs font-medium text-slate-600">订单号 / 客户名称 / 公司名称
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索PI订单号、客户或公司名称"
             className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal text-slate-900 focus:border-blue-500 focus:outline-none" />
         </label>
         <CompactDateRange label="PI确认日期" fromLabel="PI确认开始日期" toLabel="PI确认结束日期"
@@ -283,9 +273,14 @@ export function PiFinanceLedger() {
           <option value="">全部销售员</option>
           {salesPeople.map((person) => <option key={person.id} value={person.id}>{person.name || person.id}{person.status === "ACTIVE" ? "" : "（已停用）"}</option>)}
         </AppSelect> : null}
+        <AppSelect aria-label="登记核对状态" value={registrationStatus} onChange={(event) => setRegistrationStatus(event.target.value)}
+          className="h-10 min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm">
+          <option value="">全部登记状态</option><option value="UNREGISTERED">未登记</option>
+          <option value="PENDING_REVIEW">已登记待核对</option><option value="REVIEWED">费用已核齐</option>
+        </AppSelect>
         <button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
-        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setSalesUserId("");
-          setPage(1); setFilters({ search: "", from: "", to: "", salesUserId: "" }); selectOrder(""); }}
+        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setSalesUserId(""); setRegistrationStatus("");
+          setPage(1); setFilters({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "" }); selectOrder(""); }}
           className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button>
       </form>
       <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
@@ -294,13 +289,15 @@ export function PiFinanceLedger() {
         {ordersLoading ? <p role="status" className="py-4 text-slate-500">正在查找PI…</p>
           : orders.length ? <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200">
             <table className="min-w-[1900px] w-full text-right text-xs tabular-nums">
-              <thead className="bg-slate-50 text-slate-600"><tr>
+              <thead className="whitespace-nowrap bg-slate-50 text-slate-600"><tr>
                 <th className="px-3 py-2 text-left">订单号</th><th className="px-3 py-2">下单月份</th><th className="px-3 py-2">订单记录日期</th>
                 <th className="px-3 py-2 text-left">销售人员</th><th className="px-3 py-2 text-left">客户名称</th>
-                <th className="px-3 py-2">PI总金额</th><th className="px-3 py-2">已收款</th><th className="px-3 py-2">未收款</th>
+                <th className="px-3 py-2">PI销售额（PI币种）</th><th className="px-3 py-2">PI销售额 CNY</th>
+                <th className="px-3 py-2">实收（PI币种）</th><th title="外币未结汇时为按回款日确认汇率折算的暂估金额" className="px-3 py-2">实收 CNY</th><th className="px-3 py-2">待收（PI币种）</th>
                 <th className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
-                <th className="px-3 py-2">国际物流费 CNY</th><th className="px-3 py-2">其他费用 CNY</th><th className="px-3 py-2">报销费用 CNY</th>
-                <th className="px-3 py-2">毛利润 CNY</th><th className="px-3 py-2">利润率</th><th className="px-3 py-2">应计提成金额 CNY</th>
+                <th className="px-3 py-2">仓库其他费 CNY</th><th className="px-3 py-2">国际物流费 CNY</th><th className="px-3 py-2">报销费用 CNY</th>
+                <th className="px-3 py-2">应计提成参考 CNY</th><th className="px-3 py-2">参考利润率</th>
+                {canViewNetProfit ? <><th className="px-3 py-2">实际采购成本 CNY</th><th className="px-3 py-2">纯利 CNY</th></> : null}
                 <th className="px-3 py-2">结算月份</th>
                 <th className="sticky right-0 bg-slate-50 px-3 py-2 text-center">操作</th>
               </tr></thead>
@@ -309,22 +306,28 @@ export function PiFinanceLedger() {
                   aria-current={selectedId === order.id ? "true" : undefined} className="font-medium text-blue-700 hover:underline">{piNumber(order)}</button></td>
                 <td className="px-3 py-2">{orderMonth(order.confirmed_at || order.created_at)}</td><td className="px-3 py-2">{orderMonth(order.created_at)}</td>
                 <td className="px-3 py-2 text-left">{order.sales_user_name || "—"}</td>
-                <td className="px-3 py-2 text-left">{order.customer_short_name || "—"}</td>
+                <td className="px-3 py-2 text-left">{order.customer_name_snapshot?.trim() || order.customer_short_name || "—"}
+                  {order.customer_name_snapshot?.trim() && order.customer_short_name && order.customer_name_snapshot.trim() !== order.customer_short_name
+                    ? <span className="block text-[11px] text-slate-500">{order.customer_short_name}</span> : null}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.total_amount).toFixed(2)}</td>
+                <td className="px-3 py-2">{amountText(order.total_cny)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.received_order_currency).toFixed(2)}</td>
+                <td className="px-3 py-2">CNY {Number(order.summary.received_cny).toFixed(2)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.outstanding_order_currency).toFixed(2)}</td>
                 <td className="px-3 py-2">{amountText(order.summary.latest_cost_cny)}</td>
                 <td className="px-3 py-2">{order.warehouse_costs ? amountText(order.warehouse_costs.packaging_cny) : "待核算"}</td>
-                <td className="px-3 py-2">CNY {Number(order.summary.international_logistics_cny).toFixed(2)}</td>
                 <td className="px-3 py-2" title={order.warehouse_costs ? [
                   `出货费用 CNY ${Number(order.warehouse_costs.shipping_cny).toFixed(2)}`,
                   `其他费用 CNY ${Number(order.warehouse_costs.other_cny).toFixed(2)}`,
                   ...order.warehouse_costs.items.map((item) => `${item.name || item.type} CNY ${Number(item.amount_cny).toFixed(2)}`),
                 ].join("\n") : undefined}>{order.warehouse_costs ? amountText(order.warehouse_costs.shipping_cny + order.warehouse_costs.other_cny) : "待核算"}</td>
+                <td className="px-3 py-2">CNY {Number(order.summary.international_logistics_cny).toFixed(2)}</td>
                 <td className="px-3 py-2">CNY {Number(order.summary.finance_other_cny).toFixed(2)}</td>
-                <td className="px-3 py-2">{amountText(order.summary.gross_profit_cny)}</td>
-                <td className="px-3 py-2">{order.summary.profit_rate_pct === null ? "待核算" : `${Number(order.summary.profit_rate_pct).toFixed(2)}%`}</td>
                 <td className="px-3 py-2">{amountText(order.summary.commission_reference_cny)}</td>
+                <td className="px-3 py-2">{order.summary.profit_rate_pct === null ? "待核算" : `${Number(order.summary.profit_rate_pct).toFixed(2)}%`}</td>
+                {canViewNetProfit ? <><td className="px-3 py-2">{amountText(order.summary.actual_purchase_cost_cny)}</td>
+                  <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}{order.summary.net_profit_cny !== null && !order.cost_reviewed
+                    ? <span className="block text-[11px] text-slate-500">暂估</span> : null}</td></> : null}
                 <td className="px-3 py-2">{monthText(order.settlement_month)}</td>
                 <td className={`sticky right-0 px-3 py-2 text-center ${selectedId === order.id ? "bg-blue-50" : "bg-white"}`}>
                   <button type="button" onClick={() => selectOrder(order.id)} className="whitespace-nowrap font-medium text-blue-700 hover:underline">
@@ -337,23 +340,12 @@ export function PiFinanceLedger() {
           pageSizes={[20]} onPage={(next) => { selectOrder(""); setPage(next); }} onPageSize={() => {}} /> : null}
       </div>
     </section>
-    <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-      <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">历史PI待登记统计</h2>
-        <button type="button" disabled={overviewLoading} onClick={() => void loadHistoricalOverview()} className="text-blue-700 hover:underline disabled:opacity-50">{overviewLoading ? "统计中…" : "查看统计"}</button>
-        <span className="text-xs text-slate-500">仅作提示，不限制历史 PI 发货。</span></div>
-      {historicalOverview ? <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-        <span>历史PI {historicalOverview.historical_count} 单</span>
-        <span>无回款登记 <b>{historicalOverview.receipt.count}</b> 单</span>
-        <span>无国际物流费记录 <b>{historicalOverview.logistics.count}</b> 单</span>
-        <span>无报销费用记录 <b>{historicalOverview.other.count}</b> 单</span>
-      </div> : null}
-    </section>
     {error && !selectedId ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
     {selectedId ? <div className="fixed inset-0 z-[90] flex bg-slate-900/40" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) selectOrder(""); }}>
       <aside ref={drawer} role="dialog" aria-modal="true" aria-labelledby="pi-finance-drawer-title" className="ml-auto flex h-full w-full max-w-[760px] flex-col bg-slate-50 shadow-2xl">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
           <div><h2 id="pi-finance-drawer-title" className="text-base font-semibold text-slate-900">{detail ? piNumber(detail.order) : "PI财务明细"}</h2>
-            {detail ? <p className="text-xs text-slate-500">{detail.order.customer_short_name} · 回款与费用</p> : null}</div>
+            {detail ? <p className="text-xs text-slate-500">{detail.order.customer_name_snapshot?.trim() || detail.order.customer_short_name} · 回款与费用</p> : null}</div>
           <button ref={drawerCloseButton} type="button" disabled={busy} onClick={() => selectOrder("")} aria-label="关闭PI财务明细"
             className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50">关闭</button>
         </div>
@@ -365,12 +357,12 @@ export function PiFinanceLedger() {
         <div className="flex flex-wrap items-center gap-3"><PiPaymentStatusBadge payment={detail.payment_status} showRate/></div>
         <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
           <div className="rounded-lg bg-slate-50 p-3">PI销售额<br/><b>{amountText(detail.order.total_cny)}</b></div>
-          <div className="rounded-lg bg-blue-50 p-3">累计回款<br/><b>{detail.order.currency} {Number(detail.summary.received_order_currency).toFixed(2)}</b><small className="block">实际到账 CNY {Number(detail.summary.received_cny).toFixed(2)}</small></div>
+          <div className="rounded-lg bg-blue-50 p-3">累计回款<br/><b>{detail.order.currency} {Number(detail.summary.received_order_currency).toFixed(2)}</b><small className="block">折算 CNY {Number(detail.summary.received_cny).toFixed(2)}</small></div>
           <div className="rounded-lg bg-amber-50 p-3">待收金额<br/><b>{detail.order.currency} {Number(detail.summary.outstanding_order_currency).toFixed(2)}</b></div>
           <div className="rounded-lg bg-emerald-50 p-3">应计提成金额<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">已收款－最新成本－费用；非最终提成</small></div>
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
-          <span>最新成本 {amountText(detail.summary.latest_cost_cny)}</span>
+          <span title="按各产品来源的最新成本单价乘以对应数量汇总">销售成本 {amountText(detail.summary.latest_cost_cny)}</span>
           <span>仓库费用 {amountText(detail.summary.warehouse_expenses_cny)}</span>
           <span>国际物流 CNY {Number(detail.summary.international_logistics_cny).toFixed(2)}</span>
           <span>报销费用 CNY {Number(detail.summary.finance_other_cny).toFixed(2)}</span>
@@ -408,17 +400,22 @@ export function PiFinanceLedger() {
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">发生日期<input type="date" value={entryDate} onChange={(event) => setEntryDate(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
-          <label className="text-sm">币种{kind === "RECEIPT" ? <span className="mt-1 flex h-9 items-center rounded-lg border bg-slate-50 px-2">{detail.order.currency}（按PI币种）</span> : <input value={currency} maxLength={3} onChange={(event) => setCurrency(event.target.value.toUpperCase())} className="mt-1 block h-9 w-full rounded-lg border px-2" />}</label>
-          <label className="text-sm">{kind === "RECEIPT" ? `本次回款（${detail.order.currency}）` : "原币金额"}<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
-          <label className="text-sm">实际人民币金额<input type="number" min="0.01" step="0.01" value={amountCny} onChange={(event) => setAmountCny(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
+          <label className="text-sm">币种<span className="mt-1 flex h-9 items-center rounded-lg border bg-slate-50 px-2">{kind === "RECEIPT" ? `${detail.order.currency}（按PI币种）` : "CNY（人民币费用）"}</span></label>
+          <label className="text-sm">{kind === "RECEIPT" ? `本次回款（${detail.order.currency}）` : "费用金额（CNY）"}<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
+          {kind === "RECEIPT" && detail.order.currency !== "CNY"
+            ? <label className="text-sm">折算人民币金额（CNY）<input type="number" min="0.01" step="0.01" value={amountCny} onChange={(event) => setAmountCny(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" />
+              {Number(amount) > 0 && Number(amountCny) > 0 ? <small className="block text-slate-500">折算汇率：1 {detail.order.currency} ≈ {Number(Number(amountCny) / Number(amount)).toFixed(4)} CNY</small> : null}</label>
+            : <p className="self-end text-xs text-slate-500">人民币金额与本次登记金额相同，无需重复填写。</p>}
           {kind === "RECEIPT" ? <><label className="text-sm">收款账户<select value={paymentAccountId} onChange={(event) => setPaymentAccountId(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2"><option value="">未指定</option>
               {detail.payment_accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.currency}</option>)}</select></label></> : null}
           {kind === "OTHER_COST" ? <label className="text-sm">费用项目<input value={itemName} maxLength={100} onChange={(event) => setItemName(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label> : null}
           <label className="text-sm">银行/付款凭证号<input value={reference} maxLength={120} onChange={(event) => setReference(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
-          <label className="text-sm sm:col-span-2">说明<input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
+          <label className="text-sm sm:col-span-2">{kind === "RECEIPT" && detail.order.currency !== "CNY" ? "折算依据（必填）" : "说明"}<input value={note} maxLength={500}
+            placeholder={kind === "RECEIPT" && detail.order.currency !== "CNY" ? "例如：到账日银行汇率；或实际结汇凭证金额" : undefined}
+            onChange={(event) => setNote(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
         </div>
         <button type="button" disabled={!canWrite || busy} onClick={() => void submit()} className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50">{busy ? "保存中…" : "确认登记"}</button>
-        <p className="mt-2 text-xs text-slate-500">流水保存后不可直接编辑；发现错误请填写原因冲正，再重新登记。对客PI收费不作为实际费用重复扣减。</p>
+        <p className="mt-2 text-xs text-slate-500">外币未结汇时按回款日确认汇率暂估，结汇后按实际金额冲正重登；每笔保留折算依据。流水保存后如有错误，须冲正再登记；PI对客收费不重复计入费用。</p>
       </section> : null}
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold">回款与费用流水</h2>

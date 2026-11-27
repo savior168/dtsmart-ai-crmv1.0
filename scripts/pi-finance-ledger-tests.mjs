@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs";
 import { piFinanceMonth, summarizePiFinance } from "../lib/finance/pi-finance.ts";
 import { piCostReviewHash } from "../lib/finance/pi-cost-review-hash.ts";
 import { evaluatePermission } from "../lib/auth/permissions.ts";
+import { piRegistrationStatus } from "../lib/finance/pi-registration-status.ts";
+
+assert.equal(piRegistrationStatus([], false), "UNREGISTERED");
+assert.equal(piRegistrationStatus([{ direction: 1 }, { direction: -1 }], false), "UNREGISTERED");
+assert.equal(piRegistrationStatus([{ direction: 1 }], false), "PENDING_REVIEW");
+assert.equal(piRegistrationStatus([{ direction: 1 }], true), "REVIEWED");
 
 const finance = (overrides = {}) => summarizePiFinance({
   orderAmount: 1000, orderTotalCny: 1000,
@@ -83,7 +89,15 @@ assert.equal(evaluatePermission(account("SALES", ["finance.ledger.view"]), "fina
 const ledgerRoute = readFileSync(new URL("../app/api/finance/pi-ledger/route.ts", import.meta.url), "utf8");
 const ledgerView = readFileSync(new URL("../components/pi-finance-ledger.tsx", import.meta.url), "utf8");
 assert.match(ledgerRoute, /kind === "RECEIPT" && \(currency !== order\.currency \|\| applied !== amount\)/);
+assert.match(ledgerRoute, /kind === "RECEIPT" && order\.currency === "CNY" && amountCny !== amount/);
 assert.match(ledgerView, /applied_order_amount: kind === "RECEIPT" \? Number\(amount\) : null/);
+assert.match(ledgerView, /amount_cny: kind !== "RECEIPT" \|\| detail\.order\.currency === "CNY" \? Number\(amount\) : Number\(amountCny\)/);
+assert.match(ledgerRoute, /kind !== "RECEIPT" && \(currency !== "CNY" \|\| amountCny !== amount\)/);
+assert.match(ledgerView, /currency: kind === "RECEIPT" \? detail\.order\.currency : "CNY"/);
+assert.match(ledgerView, /PI销售额（PI币种）/);
+assert.match(ledgerView, /实收（PI币种）/);
+assert.match(ledgerView, /销售成本 CNY/);
+assert.match(ledgerView, /canViewNetProfit \? <><th className="px-3 py-2">实际采购成本 CNY/);
 assert.match(ledgerView, /按PI币种/);
 assert.match(ledgerView, /纯利暂估/);
 assert.match(ledgerView, /确认费用已核齐/);
@@ -92,7 +106,8 @@ assert.match(ledgerRoute, /finance\.expenses\.manage/);
 const migration = readFileSync(new URL("../supabase/migrations/20261127025134_pi_finance_ledger.sql", import.meta.url), "utf8");
 assert.match(migration, /create table public\.pi_finance_cost_reviews/);
 assert.match(migration, /alter table public\.pi_finance_cost_reviews enable row level security/);
-assert.match(ledgerRoute, /kinds\.set\(entry\.entry_kind, \(kinds\.get\(entry\.entry_kind\) \|\| 0\) \+ Number\(entry\.direction\)\)/);
+assert.match(ledgerRoute, /piRegistrationStatus\(financeInput\.entries, costReviewed\)/);
+assert.match(ledgerRoute, /currentHash === latestReview\.get\(order\.id\)/);
 assert.ok(ledgerRoute.indexOf('await requirePermission("finance.ledger.view");', ledgerRoute.indexOf('export async function POST'))
   < ledgerRoute.indexOf('const admin = createAdminClient();', ledgerRoute.indexOf('export async function POST')));
 
