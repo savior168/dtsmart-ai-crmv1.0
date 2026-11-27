@@ -3,6 +3,7 @@ import { authErrorStatus, hasPermission, requirePermission } from "@/lib/auth/cu
 import { sqlErrorMessage } from "@/lib/sales-flow";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadOrderCustomerNames } from "@/lib/order-customer-name";
+import { loadPiPaymentStatusesForIds } from "@/lib/finance/pi-payment-status-query";
 import { warehousePiAmendment, type PiAmendmentRecord } from "@/lib/orders/pi-amendment-view";
 import { latestAppliedPiAmendmentHighlights } from "@/lib/orders/pi-amendment-highlights";
 import { resolvePiRequirementAttachments } from "@/lib/orders/pi-requirement-attachment-view";
@@ -97,6 +98,8 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     const piDelivery = await createAdminClient().from("sales_orders")
       .select("customer_name_snapshot,forwarder_address,forwarder_recipient,forwarder_phone,prepared_by,confirmation_note,created_at").eq("id", order.sales_order_id).maybeSingle();
     if (piDelivery.error) throw piDelivery.error;
+    const paymentStatuses = await loadPiPaymentStatusesForIds([order.sales_order_id]);
+    Object.assign(order, { payment_status: paymentStatuses.get(order.sales_order_id) || null });
     const customerNames = await loadOrderCustomerNames([order.sales_order_id]);
     // The visible stock order establishes access before resolving its sales owner.
     // Warehouse RLS intentionally does not expose arbitrary users.

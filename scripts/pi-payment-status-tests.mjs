@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { assessPiPayment } from "../lib/finance/pi-payment-status.ts";
+
+const order = { id: "pi", currency: "USD", total_amount: 100, payment_shipment_control_required: true };
+const receipt = (value, direction = 1) => ({ sales_order_id: "pi", currency: "USD",
+  direction, applied_order_amount: value });
+assert.deepEqual(assessPiPayment(order, []), { state: "UNRECORDED", currency: "USD", received: 0, due: 100, rate: 0 });
+assert.deepEqual(assessPiPayment(order, [receipt(35)]), { state: "PARTIAL", currency: "USD", received: 35, due: 65, rate: 35 });
+assert.equal(assessPiPayment(order, [receipt(35), receipt(65)]).state, "PAID");
+assert.equal(assessPiPayment(order, [receipt(120)]).rate, 120);
+assert.equal(assessPiPayment(order, [receipt(100), receipt(100, -1)]).state, "ZERO");
+assert.equal(assessPiPayment(order, [receipt(100), receipt(30, -1)]).state, "PARTIAL");
+assert.equal(assessPiPayment({ ...order, total_amount: 125 }, [receipt(100)]).state, "PARTIAL");
+assert.equal(assessPiPayment(order, [{ ...receipt(100), currency: "CNY" }]).state, "INVALID");
+assert.equal(assessPiPayment({ ...order, payment_shipment_control_required: false }, []).state, "LEGACY");
+assert.equal(assessPiPayment({ ...order, payment_shipment_control_required: false }, [receipt(35)]).state, "LEGACY");
+assert.equal(assessPiPayment(order, [receipt(35)], false).state, "PARTIAL_BLOCKED");
+assert.equal(assessPiPayment(order, [receipt(100)], false).state, "PAID");
+const migration = readFileSync(new URL("../supabase/migrations/20261127025134_pi_finance_ledger.sql", import.meta.url), "utf8");
+assert.match(migration, /payment_shipment_control_required boolean not null default false/);
+assert.match(migration, /alter column payment_shipment_control_required set default true/);
+assert.match(migration, /pi_payment_shipment_control_immutable before insert or update/);
+assert.match(migration, /新建PI必须启用回款出货规则/);
+assert.match(migration, /if pi\.payment_shipment_control_required then/);
+assert.match(migration, /partial_allowed is distinct from true/);
+assert.match(migration, /actor\.role<>'ADMIN'/);
+assert.match(migration, /pi_shipment_policy enable row level security/);
+assert.match(migration, /grant execute on function public\.set_pi_shipment_policy\(boolean,timestamptz\) to authenticated/);
+const policyRoute = readFileSync(new URL("../app/api/finance/shipment-policy/route.ts", import.meta.url), "utf8");
+assert.match(policyRoute, /account\.role !== "ADMIN"/);
+assert.match(policyRoute, /supabase\.rpc\("set_pi_shipment_policy"/);
+const policySettings = readFileSync(new URL("../components/pi-shipment-policy-settings.tsx", import.meta.url), "utf8");
+assert.match(policySettings, /allow_partial_paid_handoff/);
+assert.match(migration, /pi_receipt_stock_lock before insert/);
+assert.match(migration, /net_received<=0/);
+assert.match(migration, /revoke execute on function public\.record_stock_shipment\(/);
+assert.match(migration, /remaining_units=0 and net_received<pi\.total_amount/);
+assert.match(migration, /cumulative_product_value/);
+for (const view of ["orders-view", "stock-orders-view", "order-detail-view", "stock-order-detail-view"]) {
+  assert.match(readFileSync(new URL(`../components/${view}.tsx`, import.meta.url), "utf8"), /PiPaymentStatusBadge/);
+}
+for (const view of ["stock-orders-view", "stock-order-detail-view"]) {
+  assert.doesNotMatch(readFileSync(new URL(`../components/${view}.tsx`, import.meta.url), "utf8"), /PiPaymentStatusBadge[^>]*showRate/);
+}
+for (const route of ["stock-orders/route.ts", "stock-orders/[id]/route.ts"]) {
+  const source = readFileSync(new URL(`../app/api/${route}`, import.meta.url), "utf8");
+  assert.match(source, /loadPiPaymentStatusesForIds/);
+  assert.doesNotMatch(source, /payment_status:\s*\{[^}]*\b(?:rate|received|due)\b/);
+}
+assert.match(readFileSync(new URL("../lib/finance/pi-payment-status-query.ts", import.meta.url), "utf8"), /\[id, \{ state: status\.state \}\]/);
+console.log("PI payment status and automatic shipment coverage contracts passed");

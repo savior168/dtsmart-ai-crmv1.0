@@ -131,6 +131,8 @@ export async function GET(request: NextRequest) {
         warehouse_actual_unit_cost_cny: stockItemByLine.get((stockByOrder.get(order.id) || "") + ":" + String(item.line_number))?.warehouse_actual_unit_cost_cny ?? null })),
     }));
     const summary = summarizePiPerformance(orders, scopedOrders, teamScopeRequested ? null : selectedOwner);
+    const orderTotalsCny = new Map(rawOrders.map((order) => [order.id,
+      order.total_cny == null ? null : Number(order.total_cny)]));
     const actualByOrder = new Map<string, NonNullable<ReturnType<typeof actualOrderProfit>>>();
     let actualTotals: {
       complete_orders: number; pending_orders: number; shipped_orders: number; product_sales_cny: number;
@@ -139,7 +141,7 @@ export async function GET(request: NextRequest) {
       actual_net_sales_cny: number; actual_net_margin: number | null;
       pending_expense_orders: number;
     } | null = null;
-    if (hasPermission(account, "sales.performance.actual_profit.view")) {
+    if (hasPermission(account, "finance.net_profit.view")) {
       const stockItemIds = [...new Set([...stockItemByLine.values()].map((item) => item.id))];
       const allocations: ReceiptAllocation[] = [];
       let receiptLedgerAvailable = true;
@@ -172,6 +174,20 @@ export async function GET(request: NextRequest) {
             other_cny: Number(expense.procurement_expenses_cny),
           });
         }
+        const financeByOrder = new Map<string, number>();
+        for (let index = 0; index < summary.orders.length; index += 50) {
+          const ids = summary.orders.slice(index, index + 50).map((order) => order.id);
+          for (let offset = 0; ; offset += 1000) {
+            const { data, error } = await admin.from("pi_finance_entries")
+              .select("sales_order_id,entry_kind,direction,amount_cny")
+              .in("sales_order_id", ids).in("entry_kind", ["INTERNATIONAL_LOGISTICS", "OTHER_COST"])
+              .range(offset, offset + 999);
+            if (error) throw error;
+            for (const entry of data || []) financeByOrder.set(entry.sales_order_id,
+              (financeByOrder.get(entry.sales_order_id) || 0) + Number(entry.direction) * Number(entry.amount_cny));
+            if (!data || data.length < 1000) break;
+          }
+        }
         actualTotals = { complete_orders: 0, pending_orders: 0, shipped_orders: 0, product_sales_cny: 0,
           purchase_cost_cny: 0, actual_gross_profit_cny: 0, actual_gross_margin: null,
           actual_net_profit_cny: 0, actual_net_sales_cny: 0,
@@ -184,8 +200,9 @@ export async function GET(request: NextRequest) {
           const actual = stockId ? actualOrderProfit(order.items.map((item) => ({
             stock_order_item_id: stockItemByLine.get(stockId + ":" + String(item.line_number))?.id || "",
             quantity: item.quantity, sales_cny: item.sales_cny, latest_cost_cny: item.cost_cny,
-          })), receipts, expensesByStock.get(stockId) || null,
-          allShipped) : null;
+          })), receipts, expensesByStock.has(stockId)
+            ? { ...expensesByStock.get(stockId)!, finance_cny: financeByOrder.get(order.id) || 0 } : null,
+          allShipped, orderTotalsCny.get(order.id)) : null;
           if (!actual) { actualTotals.pending_orders++; continue; }
           actualByOrder.set(order.id, actual);
           actualTotals.complete_orders++;
@@ -195,7 +212,7 @@ export async function GET(request: NextRequest) {
           if (actual.actual_net_profit_cny === null) actualTotals.pending_expense_orders++;
           else {
             actualTotals.actual_net_profit_cny += actual.actual_net_profit_cny;
-            actualTotals.actual_net_sales_cny += actual.product_sales_cny;
+            actualTotals.actual_net_sales_cny += actual.net_sales_cny;
           }
         }
         actualTotals.actual_gross_margin = actualTotals.product_sales_cny > 0

@@ -12,6 +12,8 @@ import {
 import { STOCK_STATUS_LABELS, type StockOrderStatus } from "@/lib/types";
 import { AppDateTimeField } from "@/components/ui/app-date-time-field";
 import { CountryLabel } from "@/components/country-label";
+import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
+import type { PiPaymentStatusView } from "@/lib/finance/pi-payment-status";
 import { localDateTimeInput } from "@/lib/date-time";
 import { summarizeProductSpecificationsSnapshot } from "@/lib/product-specifications";
 import { StockProgressCell } from "@/components/stock-progress-cell";
@@ -134,6 +136,7 @@ type Payload = {
     pi_created_at: string | null;
     pi_preparer?: { name?: string | null; email?: string } | null;
     status: StockOrderStatus;
+    payment_status?: PiPaymentStatusView | null;
     stocking_requirements: string | null;
     order_change_note: string | null;
     status_note: string | null;
@@ -308,6 +311,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
   const receivableItems = selectedItems.filter((item) => item.received_quantity < item.quantity);
   const preparableItems = selectedItems.filter((item) =>
     item.received_quantity === item.quantity && item.prepared_quantity < item.quantity);
+  const paymentBlocked = !data?.order.payment_status || !["LEGACY", "PAID", "PARTIAL"].includes(data.order.payment_status.state);
   const shippableItems = selectedItems.filter((item) => item.prepared_quantity > item.shipped_quantity);
   const visibleIds = visibleItems.map(({ item }) => item.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((itemId) => selectedItemIds.includes(itemId));
@@ -874,7 +878,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
     ? Math.round(procurementRows.reduce((sum, row) => sum + Number(row.difference) * Number(row.item.quantity || 0), 0) * 100) / 100
     : null;
   const unshippedItems = items.filter((item) => item.shipped_quantity < item.quantity);
-  const canShip = canExecute && data.shipment_feature_ready !== false && unshippedItems.length > 0 && unshippedItems.every((item) =>
+  const canShip = canExecute && ["LEGACY", "PAID"].includes(data.order.payment_status?.state || "") && data.shipment_feature_ready !== false && unshippedItems.length > 0 && unshippedItems.every((item) =>
     item.received_quantity === item.quantity && item.prepared_quantity === item.quantity);
   const singleReceiptItemId = batchReceiptDraft?.length && batchReceiptDraft.every((line) => line.itemId === batchReceiptDraft[0].itemId)
     ? batchReceiptDraft[0].itemId : null;
@@ -1223,11 +1227,12 @@ export function StockOrderDetailView({ id }: { id: string }) {
               <button disabled={busy || hasUnsavedQuantity || receivableItems.length === 0} onClick={() => void openBatchReceipt()} className="h-10 rounded-lg border border-cyan-300 bg-white px-4 font-medium text-cyan-800 disabled:opacity-40">选中 {receivableItems.length} 项批量登记回货</button>
               <button disabled={busy || hasUnsavedQuantity || startableItems.length === 0} onClick={() => void runProgress("START", startableItems)} className="h-10 rounded-lg border border-blue-300 bg-white px-4 text-blue-800 disabled:opacity-40">选中 {startableItems.length} 项开始采购</button>
               <button disabled={busy || hasUnsavedQuantity || preparableItems.length === 0} onClick={() => setBatchStage("READY_TO_SHIP")} className="h-10 rounded-lg border border-violet-300 bg-white px-4 text-violet-800 disabled:opacity-40">选中 {preparableItems.length} 项标记理货完成</button>
-              <button disabled={busy || hasUnsavedQuantity || data.shipment_feature_ready === false || shippableItems.length === 0} onClick={() => openShipment(shippableItems)} className="h-10 rounded-lg border border-emerald-300 bg-white px-4 font-medium text-emerald-800 disabled:opacity-40">选中 {shippableItems.length} 项指定数量交货代</button>
+              <button disabled={busy || hasUnsavedQuantity || data.shipment_feature_ready === false || paymentBlocked || shippableItems.length === 0} onClick={() => openShipment(shippableItems)} className="h-10 rounded-lg border border-emerald-300 bg-white px-4 font-medium text-emerald-800 disabled:opacity-40">选中 {shippableItems.length} 项指定数量交货代</button>
               <button disabled={busy || hasUnsavedQuantity || !canShip} onClick={() => openShipment(unshippedItems)} className="h-10 rounded-lg bg-emerald-600 px-4 font-medium text-white disabled:opacity-40">{stockProgress.shipped_units ? "剩余产品交货代" : "整单交货代"}</button>
             </div>
             {selectedItems.length ? <p className="mt-2 text-xs text-blue-800">已选择 {selectedItems.length} 项；各操作只处理按钮标出的符合条件项目，已完成或尚不符合条件的项目会跳过。交货确认时逐项填写本次件数，可分批交接同一产品；批量理货不会自动发货。</p> : null}
             {data.shipment_feature_ready === false ? <p role="status" className="mt-2 text-xs text-amber-800">交货代费用记录尚未就绪，暂不可发货；采购、回货和理货操作不受影响。</p> : null}
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs"><b>发货状态</b><PiPaymentStatusBadge payment={data.order.payment_status}/><span className="text-slate-500">限额发货按本批货值校验。</span></div>
             {!canShip ? <p className="mt-2 text-xs text-slate-500">“剩余产品交货代”需全部剩余件数已理货；分批交接请选择已理货的产品项并指定件数。</p> : null}
           </section> : null}
           {canViewProcurement && data.delivery_notes?.length ? <section className="mx-5 mb-5 rounded-xl border bg-white p-4 text-sm"><div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="font-semibold">送货单纸单凭证</h2><p className="mt-1 text-xs text-slate-500">已确认单号按供应商与单号共用纸单；待补单号需核对实物后关联，不能仅凭相同照片自动合并。</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">{data.delivery_notes.reduce((count, note) => count + note.attachments.length, 0)} 张照片 · {data.delivery_notes.filter((note) => note.attachments.length === 0).length} 张单待补</span></div><div className="mt-3 grid gap-2 xl:grid-cols-2">{data.delivery_notes.map((note) => <SupplierDeliveryNoteFiles key={note.id} note={note} relatedNotes={data.delivery_notes} canUpload={data.can_upload_delivery_note_files} onUploaded={() => void load()}/>)}</div></section> : null}

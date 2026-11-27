@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { summarizePiFinance } from "../lib/finance/pi-finance.ts";
+import { piCostReviewHash } from "../lib/finance/pi-cost-review-hash.ts";
+import { evaluatePermission } from "../lib/auth/permissions.ts";
+
+const finance = (overrides = {}) => summarizePiFinance({
+  orderAmount: 1000, orderTotalCny: 1000,
+  lines: [{ id: "line", quantity: 50 }],
+  sources: [
+    { stock_order_item_id: "line", quantity: 40, purchase_unit_price_cny: 11.5, warehouse_actual_unit_cost_cny: 12.5 },
+    { stock_order_item_id: "line", quantity: 10, purchase_unit_price_cny: 12, warehouse_actual_unit_cost_cny: 13 },
+  ],
+  warehouseExpenses: { packaging_cny: 40, shipping_cny: 50, other_cny: 10 },
+  entries: [
+    { entry_kind: "RECEIPT", direction: 1, amount_cny: 390, applied_order_amount: 400 },
+    { entry_kind: "RECEIPT", direction: 1, amount_cny: 580, applied_order_amount: 600 },
+    { entry_kind: "INTERNATIONAL_LOGISTICS", direction: 1, amount_cny: 160, applied_order_amount: null },
+    { entry_kind: "OTHER_COST", direction: 1, amount_cny: 20, applied_order_amount: null },
+  ],
+  allShipped: true, ...overrides,
+});
+
+const complete = finance();
+assert.equal(complete.received_order_currency, 1000);
+assert.equal(complete.received_cny, 970);
+assert.equal(complete.outstanding_order_currency, 0);
+assert.equal(complete.latest_cost_cny, 630);
+assert.equal(complete.actual_purchase_cost_cny, 580);
+assert.equal(complete.warehouse_expenses_cny, 100);
+assert.equal(complete.commission_reference_cny, 90);
+assert.equal(complete.net_profit_cny, 140);
+
+const reversed = finance({ entries: [
+  { entry_kind: "RECEIPT", direction: 1, amount_cny: 390, applied_order_amount: 400 },
+  { entry_kind: "RECEIPT", direction: -1, amount_cny: 390, applied_order_amount: 400 },
+  { entry_kind: "OTHER_COST", direction: 1, amount_cny: 20, applied_order_amount: null },
+  { entry_kind: "OTHER_COST", direction: -1, amount_cny: 20, applied_order_amount: null },
+] });
+assert.equal(reversed.received_order_currency, 0);
+assert.equal(reversed.received_cny, 0);
+assert.equal(reversed.finance_other_cny, 0);
+assert.equal(reversed.outstanding_order_currency, 1000);
+
+assert.equal(finance({ allShipped: false }).commission_reference_cny, null);
+assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 40,
+  purchase_unit_price_cny: 11.5, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
+assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
+  purchase_unit_price_cny: 11.5, warehouse_actual_unit_cost_cny: null }] }).commission_reference_cny, null);
+assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
+  purchase_unit_price_cny: -1, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
+assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
+  purchase_unit_price_cny: 11.501, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
+assert.equal(finance({ warehouseExpenses: { packaging_cny: -1, shipping_cny: 0, other_cny: 0 } }).net_profit_cny, null);
+assert.equal(finance({ orderTotalCny: null }).commission_reference_cny, null);
+
+const reviewA = piCostReviewHash({ order: { id: "PI", total: 100 }, entries: [{ id: "a", amount: 10 }, { id: "b", amount: 20 }] });
+assert.equal(reviewA, piCostReviewHash({ entries: [{ amount: 20, id: "b" }, { amount: 10, id: "a" }], order: { total: 100, id: "PI" } }));
+assert.notEqual(reviewA, piCostReviewHash({ order: { id: "PI", total: 100 }, entries: [{ id: "a", amount: 10 }, { id: "b", amount: 21 }] }));
+assert.notEqual(reviewA, piCostReviewHash({ order: { id: "PI", total: 100 }, entries: [{ id: "a", amount: 10 }] }));
+const costSnapshot = { order: { id: "PI", total: 100 }, sources: [{ id: "source", quantity: 10, purchase: 12, latest: 13 }], warehouse: { shipping: 2 } };
+const costHash = piCostReviewHash(costSnapshot);
+assert.notEqual(costHash, piCostReviewHash({ ...costSnapshot, sources: [{ ...costSnapshot.sources[0], purchase: 13 }] }));
+assert.notEqual(costHash, piCostReviewHash({ ...costSnapshot, warehouse: { shipping: 3 } }));
+assert.notEqual(costHash, piCostReviewHash({ ...costSnapshot, order: { id: "PI", total: 101 } }));
+
+const account = (role, permissions) => ({ role, permissions });
+assert.equal(evaluatePermission(account("ADMIN", []), "finance.net_profit.view"), true);
+assert.equal(evaluatePermission(account("FINANCE", ["finance.ledger.view"]), "finance.net_profit.view"), false);
+assert.equal(evaluatePermission(account("FINANCE", ["finance.net_profit.view"]), "finance.net_profit.view"), false);
+assert.equal(evaluatePermission(account("FINANCE", ["finance.ledger.view", "finance.net_profit.view"]), "finance.net_profit.view"), true);
+assert.equal(evaluatePermission(account("FINANCE", ["finance.ledger.view", "finance.receipts.manage"]), "finance.net_profit.view"), false);
+assert.equal(evaluatePermission(account("FINANCE", ["finance.ledger.view", "finance.ledger.data_all"]), "finance.ledger.data_all"), true);
+assert.equal(evaluatePermission(account("SALES", ["finance.ledger.view"]), "finance.ledger.data_all"), false);
+
+const ledgerRoute = readFileSync(new URL("../app/api/finance/pi-ledger/route.ts", import.meta.url), "utf8");
+const ledgerView = readFileSync(new URL("../components/pi-finance-ledger.tsx", import.meta.url), "utf8");
+assert.match(ledgerRoute, /kind === "RECEIPT" && \(currency !== order\.currency \|\| applied !== amount\)/);
+assert.match(ledgerView, /applied_order_amount: kind === "RECEIPT" \? Number\(amount\) : null/);
+assert.match(ledgerView, /按PI币种/);
+assert.match(ledgerView, /纯利暂估/);
+assert.match(ledgerView, /确认费用已核齐/);
+assert.match(ledgerRoute, /currentHash !== expectedHash/);
+assert.match(ledgerRoute, /finance\.expenses\.manage/);
+const migration = readFileSync(new URL("../supabase/migrations/20261127025134_pi_finance_ledger.sql", import.meta.url), "utf8");
+assert.match(migration, /create table public\.pi_finance_cost_reviews/);
+assert.match(migration, /alter table public\.pi_finance_cost_reviews enable row level security/);
+assert.match(ledgerRoute, /kinds\.set\(entry\.entry_kind, \(kinds\.get\(entry\.entry_kind\) \|\| 0\) \+ Number\(entry\.direction\)\)/);
+assert.ok(ledgerRoute.indexOf('await requirePermission("finance.ledger.view");', ledgerRoute.indexOf('export async function POST'))
+  < ledgerRoute.indexOf('const admin = createAdminClient();', ledgerRoute.indexOf('export async function POST')));
+
+console.log("PI finance ledger calculations and pure-profit permission boundaries passed");

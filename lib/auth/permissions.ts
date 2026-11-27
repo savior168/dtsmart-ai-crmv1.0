@@ -7,7 +7,7 @@ export type BuiltinUserRole = (typeof USER_ROLES)[number];
 export type UserRole = BuiltinUserRole | (string & {});
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
-export type PermissionGroup = "工作台" | "客户中心" | "AI获客与筛选" | "商品中心" | "销售管理" | "采购管理" | "PI财务设置" | "报表中心" | "通知中心" | "系统管理";
+export type PermissionGroup = "工作台" | "客户中心" | "AI获客与筛选" | "商品中心" | "销售管理" | "采购管理" | "财务管理" | "报表中心" | "通知中心" | "系统管理";
 
 export type PermissionDefinition = {
   code: string;
@@ -113,10 +113,10 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "suppliers.manage", label: "维护供应商档案", group: "采购管理", description: "新增、修改和停用供应商档案", kind: "ACTION" },
   { code: "suppliers.returns.view", label: "供应商退货", group: "采购管理", description: "查看供应商送货单的退货登记及状态", kind: "PAGE" },
   { code: "suppliers.returns.manage", label: "登记与更正实物退货", group: "采购管理", description: "仓库登记退货、撤回未确认记录及申请冲正", kind: "ACTION" },
-  { code: "suppliers.returns.credit", label: "确认退货货款", group: "采购管理", description: "财务确认退货扣款、标记争议及审核冲正", kind: "ACTION" },
-  { code: "supplier.reconciliation.view", label: "供应商对账", group: "采购管理", description: "按供应商和日期核对送货单、PI分配及应付款", kind: "PAGE" },
-  { code: "supplier.reconciliation.manage", label: "登记供应商付款", group: "采购管理", description: "按已核对的送货单登记不可删除的付款流水", kind: "ACTION" },
-  { code: "supplier.documents.void", label: "作废符合条件的错误送货单", group: "采购管理", description: "在供应商对账中作废无有效回货、付款或下游关联的录错单据；管理员和财务默认可操作", kind: "ACTION" },
+  { code: "suppliers.returns.credit", label: "确认退货货款", group: "财务管理", description: "财务确认退货扣款、标记争议及审核冲正", kind: "ACTION" },
+  { code: "supplier.reconciliation.view", label: "供应商对账", group: "财务管理", description: "按供应商和日期核对送货单、PI分配及应付款", kind: "PAGE" },
+  { code: "supplier.reconciliation.manage", label: "登记供应商付款", group: "财务管理", description: "按已核对的送货单登记不可删除的付款流水", kind: "ACTION" },
+  { code: "supplier.documents.void", label: "作废符合条件的错误送货单", group: "财务管理", description: "在供应商对账中作废无有效回货、付款或下游关联的录错单据；管理员和财务默认可操作", kind: "ACTION" },
   { code: "stock.preview", label: "预览备货单", group: "采购管理", description: "打开备货单预览页面；正式单据的导出仍需导出权限", kind: "ACTION" },
   { code: "stock.data_all", label: "查看全部备货单", group: "采购管理", description: "按归属人查看全部采购备货进度", kind: "DATA" },
   { code: "stock.update", label: "更新备货状态", group: "采购管理", description: "采购备货人员更新备货状态与备注", kind: "ACTION" },
@@ -128,17 +128,22 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "stock.submit", label: "确认备货草稿", group: "采购管理", description: "仓库员确认历史报价产生的备货草稿；PI由销售确认后自动提交", kind: "ACTION" },
   { code: "stock.export", label: "导出备货单", group: "采购管理", description: "按备货模板导出备货Excel", kind: "ACTION" },
 
-  { code: "pi.rates.view", label: "汇率设置", group: "PI财务设置", description: "查看PI参考汇率和业务汇率规则", kind: "PAGE" },
-  { code: "pi.rates.manage", label: "维护汇率规则", group: "PI财务设置", description: "维护PI业务汇率规则和手工参考价", kind: "ACTION" },
-  { code: "pi.accounts.view", label: "收款账户", group: "PI财务设置", description: "查看全部PI收款账户及启停状态", kind: "PAGE" },
-  { code: "pi.accounts.manage", label: "维护收款账户", group: "PI财务设置", description: "新增、编辑及启停PI收款账户", kind: "ACTION" },
+  { code: "finance.ledger.view", label: "客户回款", group: "财务管理", description: "查看PI客户回款、财务费用和最新成本口径应计提成金额；纯利另行授权", kind: "PAGE" },
+  { code: "finance.ledger.data_all", label: "查看全部PI财务流水", group: "财务管理", description: "查看全部PI回款与财务费用；未授权时仅查看本人负责的PI", kind: "DATA" },
+  { code: "finance.receipts.manage", label: "登记客户回款", group: "财务管理", description: "登记多次客户回款及冲正流水", kind: "ACTION" },
+  { code: "finance.expenses.manage", label: "登记财务费用", group: "财务管理", description: "登记实际国际物流和其他财务费用及冲正流水", kind: "ACTION" },
+  { code: "finance.net_profit.view", label: "查看实际纯利", group: "财务管理", description: "查看按实际采购成本及整单费用核算的纯利；默认仅管理员，可单独授权", kind: "DATA" },
+  { code: "pi.rates.view", label: "汇率设置", group: "财务管理", description: "查看PI参考汇率和业务汇率规则", kind: "PAGE" },
+  { code: "pi.rates.manage", label: "维护汇率规则", group: "财务管理", description: "维护PI业务汇率规则和手工参考价", kind: "ACTION" },
+  { code: "pi.accounts.view", label: "收款账户", group: "财务管理", description: "查看全部PI收款账户及启停状态", kind: "PAGE" },
+  { code: "pi.accounts.manage", label: "维护收款账户", group: "财务管理", description: "新增、编辑及启停PI收款账户", kind: "ACTION" },
 
   { code: "reports.view", label: "查看报表中心", group: "报表中心", description: "进入报表中心查看统计数据", kind: "PAGE" },
   { code: "sales.performance.view", label: "业绩分析", group: "销售管理", description: "进入业绩分析查看已确认 PI 的销售走势、客户与产品表现", kind: "PAGE" },
   { code: "sales.performance.data_all", label: "查看团队业绩", group: "销售管理", description: "在业务授权范围内切换归属人并查看团队业绩", kind: "DATA" },
-  { code: "sales.performance.actual_profit.view", label: "查看业绩纯利", group: "销售管理", description: "查看真实采购成本和整单费用口径的纯利；销售员和跟单员不可获授", kind: "DATA" },
+  { code: "sales.performance.actual_profit.view", label: "旧版业绩纯利权限", group: "财务管理", description: "已由查看实际纯利权限替代", kind: "DATA" },
   { code: "reports.data_all", label: "查看全部报表数据", group: "报表中心", description: "可按归属人查看全部销售报表", kind: "DATA" },
-  { code: "reports.actual_profit.view", label: "查看采购口径纯利", group: "报表中心", description: "查看按真实回货采购价及整单三项费用计算的纯利；销售员和跟单员不可获授", kind: "DATA" },
+  { code: "reports.actual_profit.view", label: "旧版报表纯利权限", group: "财务管理", description: "已由查看实际纯利权限替代", kind: "DATA" },
   { code: "reports.export", label: "导出报表", group: "报表中心", description: "导出允许范围内的报表", kind: "ACTION" },
 
   { code: "costs.view", label: "费用中心", group: "系统管理", description: "查看全部第三方API费用及明细；默认仅管理员开启", kind: "PAGE" },
@@ -162,7 +167,7 @@ export const CORE_PERMISSION_CODES = new Set(PERMISSION_CATALOG.filter((item) =>
 // Historical quote documents remain readable through legacy routes, but the
 // retired module is not an assignable menu in the current PI-first workflow.
 export function isRetiredPermission(code: string) {
-  return code.startsWith("quotes.");
+  return code.startsWith("quotes.") || code === "sales.performance.actual_profit.view" || code === "reports.actual_profit.view";
 }
 
 export function isKnownPermission(code: string) {
@@ -198,6 +203,7 @@ export function permissionPageCode(code: string) {
   if (code.startsWith("suppliers.returns.")) return "suppliers.returns.view";
   if (code.startsWith("suppliers.")) return "suppliers.view";
   if (code.startsWith("supplier.reconciliation.")) return "supplier.reconciliation.view";
+  if (code.startsWith("finance.")) return "finance.ledger.view";
   if (code.startsWith("pi.rates.")) return "pi.rates.view";
   if (code.startsWith("pi.accounts.")) return "pi.accounts.view";
   if (code.startsWith("reports.")) return "reports.view";

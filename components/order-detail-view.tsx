@@ -7,6 +7,8 @@ import { SALES_ORDER_STATUS_LABELS, type SalesOrderStatus } from "@/lib/types";
 import { AppDialog, DialogActions } from "@/components/ui/app-dialog";
 import { AppStatusBadge } from "@/components/ui/app-list";
 import { CountryLabel } from "@/components/country-label";
+import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
+import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { numberedPiChangeNote } from "@/lib/pi-change-note";
 import type { StockProgress } from "@/lib/stock-progress";
 import { piOrderStatusLabel, stockItemProgress, stockProgressLabel, stockProgressTone } from "@/lib/stock-progress";
@@ -29,6 +31,7 @@ function PiInternalTextCell({ text, fallback, label, lineNumber, attachments = [
   </td>;
 }
 type Payload = {
+  payment_status?: PiPaymentStatus | null;
   order: {
     id: string;
     order_number: string;
@@ -368,6 +371,7 @@ export function OrderDetailView({ id }: { id: string }) {
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-xs text-slate-500">产品 {activeProductQuantity} 件 · CNY</p><p className="mt-1 font-semibold tabular-nums">销售额 CNY {productSalesCny.toFixed(2)} · {costIsProvisional ? "暂估" : "核实"}成本 CNY {productCostCny.toFixed(2)}</p><p className="mt-1 text-xs text-slate-600"><span className={productProfitCny < 0 ? "text-rose-700" : "text-emerald-700"}>毛利 CNY {productProfitCny.toFixed(2)}</span> · 毛利率 {productSalesCny > 0 ? (productProfitCny / productSalesCny * 100).toFixed(2) : "0.00"}%</p><p className="mt-1 text-xs text-slate-500">{costIsProvisional ? "未核实行暂沿用销售参考成本" : "按仓库核实成本计算"}，不含整单费用</p></div>
             </div>
             <PiInfoCards order={o} />
+            <div className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-sm"><b>发货状态</b><PiPaymentStatusBadge payment={data.payment_status} inactive={["DRAFT","CANCELLED"].includes(o.status)} showRate/><span className="text-xs text-slate-500">按净到账及本批货值核验；仍须完成理货。</span></div>
             {data.stock_order && o.status !== "DRAFT" ? <div className="border-t px-5 py-3 text-sm"><div className="flex flex-wrap items-center gap-x-5 gap-y-1"><b>整单进度</b><span>订购 {data.stock_order.progress.ordered_units} 件</span><span>回货 {data.stock_order.progress.received_units} 件</span><span>理货 {data.stock_order.progress.prepared_units} 件</span><span>交货代 {data.stock_order.progress.shipped_units} 件</span></div></div> : null}
           </> : <div className="grid gap-4 p-5 md:grid-cols-5">{[["客户名称", o.customer?.contact_name?.trim() || "未填写"], ["公司名称", o.customer_short_name], ["目的国家", o.destination_country || "-"], ["确认渠道", o.confirmation_method || "-"], ["确认时间", o.confirmed_at ? new Date(o.confirmed_at).toLocaleString("zh-CN") : "尚未提交仓库"]].map(([k, v]) => <div key={k} className="rounded-lg bg-slate-50 p-4"><small className="text-slate-500">{k}</small><p className="mt-2 font-medium">{k === "目的国家" ? <CountryLabel value={o.destination_country}/> : v}</p></div>)}</div>}
           {directPi && data.stock_order && o.status === "DRAFT" ? <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-amber-50 px-5 py-3 text-sm text-amber-800"><span>原备货单已撤回（历史），当前不作为仓库待办。修改 PI 草稿并重新提交后，仓库才会收到更新后的备货单。</span>{data.can_view_stock ? <Link href={`/stock-orders/${data.stock_order.id}`} className="font-medium text-blue-700 underline underline-offset-2">查看原备货记录</Link> : null}</div> : null}

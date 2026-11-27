@@ -38,8 +38,9 @@ export function completeActualCost(
 export function actualOrderProfit(
   lines: Array<{ stock_order_item_id: string; quantity: number; sales_cny: number | null; latest_cost_cny: number | null }>,
   receipts: Map<string, { quantity: number; amount_cny: number }>,
-  expenses: { packaging_cny: number; shipping_cny: number; other_cny: number } | null,
+  expenses: { packaging_cny: number; shipping_cny: number; other_cny: number; finance_cny?: number } | null,
   allShipped: boolean,
+  orderTotalCny?: number | null,
 ) {
   if (!lines.length || lines.some((line) => line.sales_cny === null || line.latest_cost_cny === null
     || !Number.isFinite(line.sales_cny) || line.sales_cny < 0
@@ -55,23 +56,26 @@ export function actualOrderProfit(
     latestCostCents += Math.round(Number(line.latest_cost_cny) * 100);
   }
   const grossCents = salesCents - latestCostCents;
-  if (expenses && [expenses.packaging_cny, expenses.shipping_cny, expenses.other_cny]
+  const netSalesCents = orderTotalCny == null ? salesCents : Math.round(orderTotalCny * 100);
+  if (!Number.isSafeInteger(netSalesCents) || netSalesCents < 0) return null;
+  if (expenses && [expenses.packaging_cny, expenses.shipping_cny, expenses.other_cny, expenses.finance_cny ?? 0]
     .some((value) => !Number.isFinite(value) || value < 0
       || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7)) return null;
   // Earlier partial handoffs do not yet include the whole PI's shipping and
   // packaging costs. Never call their interim total a final actual net profit.
   const expenseCents = expenses === null || !allShipped ? null
     : Math.round(expenses.packaging_cny * 100) + Math.round(expenses.shipping_cny * 100)
-      + Math.round(expenses.other_cny * 100);
+      + Math.round(expenses.other_cny * 100) + Math.round((expenses.finance_cny ?? 0) * 100);
   if (expenseCents !== null && (!Number.isSafeInteger(expenseCents) || expenseCents < 0)) return null;
   return {
     product_sales_cny: salesCents / 100,
+    net_sales_cny: netSalesCents / 100,
     purchase_cost_cny: purchaseCents / 100,
     actual_gross_profit_cny: grossCents / 100,
     actual_gross_margin: salesCents > 0 ? grossCents / salesCents * 100 : null,
-    actual_net_profit_cny: expenseCents === null ? null : (salesCents - purchaseCents - expenseCents) / 100,
-    actual_net_margin: expenseCents === null || salesCents <= 0
-      ? null : (salesCents - purchaseCents - expenseCents) / salesCents * 100,
+    actual_net_profit_cny: expenseCents === null ? null : (netSalesCents - purchaseCents - expenseCents) / 100,
+    actual_net_margin: expenseCents === null || netSalesCents <= 0
+      ? null : (netSalesCents - purchaseCents - expenseCents) / netSalesCents * 100,
   };
 }
 
@@ -93,7 +97,7 @@ export function summarizeActualOrders(
     if (actual.actual_net_profit_cny !== null) {
       completeNetOrders++;
       netCents += Math.round(actual.actual_net_profit_cny * 100);
-      netSalesCents += Math.round(actual.product_sales_cny * 100);
+      netSalesCents += Math.round(actual.net_sales_cny * 100);
     }
   }
   return {

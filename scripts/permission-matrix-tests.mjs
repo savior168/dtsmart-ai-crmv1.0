@@ -161,7 +161,9 @@ for (const signature of [
 ]) assert.ok(supplierReturnPermissionMigration.includes(`'${signature}'`), `${signature} must enforce configurable permissions`);
 const effectiveDbPages = [
   { prefix: "suppliers.returns.", page: "suppliers.returns.view" },
+  { prefix: "supplier.documents.void", page: "supplier.reconciliation.view" },
   { prefix: "supplier.documents.", page: "supplier.documents.view" },
+  { prefix: "finance.", page: "finance.ledger.view" },
   { prefix: "customers.pool.", page: "customers.pool.view" },
   { prefix: "customers.mine.", page: "customers.mine.view" },
   { prefix: "sales.performance.", page: "sales.performance.view" },

@@ -89,7 +89,7 @@ assert.match(reports, /<h3 className="text-sm font-medium text-slate-600">成交
 assert.match(reports, /PI 产品毛利[\s\S]*毛利率[\s\S]*产品销售额[\s\S]*销售录入成本/, "PI gross profit, margin, product sales, and PI-entered cost must be shown as one related result");
 assert.match(reports, /在当前业绩明细中搜索[\s\S]*<AppPagination/, "PI 明细必须支持本地检索并保留统一分页");
 assert.match(reports, /performance\.actual_totals \? <><td[\s\S]*actual_net_profit_cny/, "逐单实际纯利只向已获授权的视图展示");
-assert.match(performanceApi, /hasPermission\(account, "sales\.performance\.actual_profit\.view"\)[\s\S]*actualTotals =/, "实际利润只在独立授权后计算");
+assert.match(performanceApi, /hasPermission\(account, "finance\.net_profit\.view"\)[\s\S]*actualTotals =/, "实际利润只在独立授权后计算");
 assert.match(performanceApi, /if \(allShipped\) actualTotals\.shipped_orders\+\+/, "已交货代单数必须独立于采购价可核算单数统计");
 assert.match(reports, /已交货代 \{performance\.actual_totals\.shipped_orders\} 单 · 采购价可核算/, "实际利润概览必须区分发货状态与采购价核算覆盖率");
 assert.match(reports, /采购价可核算 \{performance\.actual_totals\.complete_orders\} 单（期间共 \{performance\.actual_totals\.complete_orders \+ performance\.actual_totals\.pending_orders\} 单）/, "实际毛利统计不得将全部 PI 与已交货代订单混作同一分母");

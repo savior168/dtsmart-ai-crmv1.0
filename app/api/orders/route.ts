@@ -17,6 +17,7 @@ import { loadStockProgressItems } from "@/lib/stock-progress-query";
 import { batchExportFilename, documentExportFilename } from "@/lib/export-file-name";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadOrderCustomerNames } from "@/lib/order-customer-name";
+import { loadPiPaymentStatuses } from "@/lib/finance/pi-payment-status-query";
 import { documentSearchFilter, matchingCustomerIds, matchingPiIdsByStockNumber, normalizeDocumentSearch } from "@/lib/document-search";
 
 const SORT_COLUMNS = {
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest) {
       let query = supabase
         .from("sales_orders")
         .select(
-          "id,order_number,warehouse_reference_number,quote_id,quote_number,confirmation_method,sales_user_id,prepared_by,customer_id,customer_short_name,destination_country,currency,total_amount,status,delivery_date,confirmed_at,pi_revision,created_at,updated_at",
+          "id,order_number,warehouse_reference_number,quote_id,quote_number,confirmation_method,sales_user_id,prepared_by,customer_id,customer_short_name,destination_country,currency,total_amount,payment_shipment_control_required,status,delivery_date,confirmed_at,pi_revision,created_at,updated_at",
           { count: "exact" },
         )
         .order(SORT_COLUMNS[sortBy as keyof typeof SORT_COLUMNS], { ascending: sortDir === "asc" })
@@ -195,6 +196,9 @@ export async function GET(request: NextRequest) {
     if (owners.error) throw owners.error;
     if (creators.error) throw creators.error;
     if (stockOrders.error) throw stockOrders.error;
+    const paymentStatuses = await loadPiPaymentStatuses(rows.map((row) => ({ id: row.id,
+      currency: row.currency, total_amount: Number(row.total_amount),
+      payment_shipment_control_required: row.payment_shipment_control_required })));
     const visibleStockIds = (stockOrders.data || []).map((item) => item.id);
     const stockItemsById = await loadStockProgressItems(relatedClient, visibleStockIds);
     const ownerById = new Map((owners.data || []).map((item) => [item.id, item]));
@@ -214,6 +218,7 @@ export async function GET(request: NextRequest) {
         owner: ownerById.get(item.sales_user_id) || null,
         creator: item.prepared_by ? creatorById.get(item.prepared_by) || null : null,
         stock: stockByOrderId.get(item.id) || [],
+        payment_status: paymentStatuses.get(item.id) || null,
         can_delete_draft: hasPermission(account, "orders.delete_draft") &&
           (item.prepared_by || item.sales_user_id) === account.id &&
           item.confirmation_method === "DIRECT_PI" && item.status === "DRAFT" &&

@@ -10,6 +10,7 @@ import { STOCK_EXECUTING_STATUSES, stockProgressLabel, summarizeStockProgress } 
 import { loadStockProgressItems } from "@/lib/stock-progress-query";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadOrderCustomerNames } from "@/lib/order-customer-name";
+import { loadPiPaymentStatusesForIds } from "@/lib/finance/pi-payment-status-query";
 import { documentSearchFilter, matchingCustomerIds, matchingOrderIds, normalizeDocumentSearch } from "@/lib/document-search";
 import { batchExportFilename, documentExportFilename } from "@/lib/export-file-name";
 
@@ -245,6 +246,7 @@ export async function GET(request: NextRequest) {
       ? await createAdminClient().from("sales_orders").select("id,prepared_by").in("id", visibleOrderIds)
       : { data: [], error: null };
     if (piPreparers.error) throw piPreparers.error;
+    const paymentStatuses = await loadPiPaymentStatusesForIds(visibleOrderIds);
     const preparerIdByOrder = new Map((piPreparers.data || []).map((pi) => [pi.id, pi.prepared_by]));
     const preparerIds = [...new Set([...preparerIdByOrder.values()].filter(Boolean))];
     const customerNames = await loadOrderCustomerNames((data || []).map((item) => item.sales_order_id));
@@ -275,6 +277,7 @@ export async function GET(request: NextRequest) {
       customer_detail_id: accessibleCustomerIds.has(customerIdByOrder.get(item.sales_order_id)) ? customerIdByOrder.get(item.sales_order_id) : null,
       sales: clerkOwnerById.get(item.sales_user_id) || null,
       preparer: preparerIdByOrder.get(item.sales_order_id) ? preparerById.get(preparerIdByOrder.get(item.sales_order_id)!) || null : null,
+      payment_status: paymentStatuses.get(item.sales_order_id) || null,
       progress: summarizeStockProgress(item.status, itemsByStockId.get(item.id) || []) })),
       count: count || 0, page, page_size: pageSize, profile: { id: account.id, role: account.role }, can_update: hasPermission(account, "stock.update"), can_export: hasPermission(account, "stock.export"), can_preview: hasPermission(account, "stock.preview"), can_view_pi: account.role !== "WAREHOUSE" && hasPermission(account, "orders.view"), can_view_all: hasPermission(account, "stock.data_all"), can_view_documents: !["SALES", "ORDER_CLERK"].includes(account.role) && hasPermission(account, "supplier.documents.view") });
   } catch (error) {
