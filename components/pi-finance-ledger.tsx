@@ -1,10 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CompactDateRange } from "@/components/ui/compact-date-range";
+import { AppPagination } from "@/components/ui/app-pagination";
 import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 
-type OrderOption = { id: string; order_number: string; customer_short_name: string; currency: string; total_amount: number };
+type OrderBase = { id: string; order_number: string; warehouse_reference_number: string | null; customer_short_name: string; currency: string;
+  total_amount: number; total_cny: number | null; confirmed_at: string | null };
+type OrderOption = OrderBase & {
+  sales_user_name: string | null; summary: Summary;
+  warehouse_costs: { packaging_cny: number; shipping_cny: number; other_cny: number } | null };
 type Entry = { id: string; entry_kind: "RECEIPT" | "INTERNATIONAL_LOGISTICS" | "OTHER_COST";
   entry_date: string; currency: string; amount: number; amount_cny: number;
   applied_order_amount: number | null; reference_number: string | null; item_name: string | null;
@@ -14,7 +20,7 @@ type Summary = { received_order_currency: number; received_cny: number; outstand
   warehouse_expenses_cny: number | null; international_logistics_cny: number;
   finance_other_cny: number; commission_reference_cny: number | null; net_profit_cny: number | null;
   calculation_ready: boolean };
-type Detail = { order: OrderOption & { total_cny: number | null; status: string }; entries: Entry[];
+type Detail = { order: OrderBase & { status: string }; entries: Entry[];
   payment_status: PiPaymentStatus;
   cost_review: { reviewed: boolean; snapshot_hash: string | null; reviewed_at: string | null };
   summary: Summary; can_view_net_profit: boolean; can_record_receipt: boolean; can_record_expense: boolean;
@@ -26,6 +32,7 @@ type HistoricalOverview = { historical_count: number;
   other: { count: number; examples: Array<{ id: string; order_number: string; currency: string }> } };
 const label: Record<Kind, string> = { RECEIPT: "客户回款", INTERNATIONAL_LOGISTICS: "国际物流费", OTHER_COST: "其他财务费用" };
 const amountText = (value: number | null) => value === null ? "待核算" : `CNY ${Number(value).toFixed(2)}`;
+const piNumber = (order: OrderBase) => order.warehouse_reference_number?.trim() || order.order_number;
 const today = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -34,6 +41,13 @@ const today = () => {
 export function PiFinanceLedger() {
   const [orders, setOrders] = useState<OrderOption[]>([]);
   const [search, setSearch] = useState("");
+  const [confirmedFrom, setConfirmedFrom] = useState("");
+  const [confirmedTo, setConfirmedTo] = useState("");
+  const [filters, setFilters] = useState({ search: "", from: "", to: "" });
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [canViewNetProfit, setCanViewNetProfit] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -57,11 +71,14 @@ export function PiFinanceLedger() {
   const pendingRecordRequest = useRef<string | null>(null);
   const pendingReverseRequest = useRef<string | null>(null);
 
-  const loadOrders = useCallback(async (term: string) => {
-    const response = await fetch(`/api/finance/pi-ledger?search=${encodeURIComponent(term)}`, { cache: "no-store" });
+  const loadOrders = useCallback(async (currentFilters: typeof filters, currentPage: number) => {
+    const params = new URLSearchParams({ search: currentFilters.search, from: currentFilters.from,
+      to: currentFilters.to, page: String(currentPage) });
+    const response = await fetch(`/api/finance/pi-ledger?${params}`, { cache: "no-store" });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "PI列表加载失败");
-    setOrders(body.orders || []);
+    return { orders: body.orders as OrderOption[], total: Number(body.total) || 0,
+      canViewNetProfit: body.can_view_net_profit === true };
   }, []);
   const loadDetail = useCallback(async (id: string) => {
     const requestNumber = ++detailRequest.current;
@@ -81,7 +98,15 @@ export function PiFinanceLedger() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "历史PI统计加载失败"); }
     finally { setOverviewLoading(false); }
   }
-  useEffect(() => { void loadOrders("").catch((cause) => setError(cause.message)); }, [loadOrders]);
+  useEffect(() => {
+    let active = true;
+    setOrdersLoading(true); setOrders([]); setTotal(0); setCanViewNetProfit(false); setError("");
+    void loadOrders(filters, page).then((result) => { if (active) { setOrders(result.orders || []); setTotal(result.total);
+      setCanViewNetProfit(result.canViewNetProfit); } })
+      .catch((cause) => { if (active) setError(cause.message); })
+      .finally(() => { if (active) setOrdersLoading(false); });
+    return () => { active = false; };
+  }, [filters, page, loadOrders]);
   useEffect(() => {
     let active = true;
     if (!selectedId) { setDetail(null); return; }
@@ -157,41 +182,93 @@ export function PiFinanceLedger() {
   const canWrite = kind === "RECEIPT" ? detail?.can_record_receipt : detail?.can_record_expense;
   const reversed = new Set(detail?.entries.filter((entry) => entry.reverses_entry_id).map((entry) => entry.reverses_entry_id) || []);
   return <main className="mx-auto max-w-[1500px] space-y-4 p-4 lg:p-6">
-    <header><h1 className="text-2xl font-bold text-slate-900">客户回款</h1>
-      <p className="mt-1 text-sm text-slate-500">按 PI 记录实际回款与财务费用；应计提成金额按最新成本口径展示，纯利按实际采购成本计算且需单独授权。</p></header>
+    <header><h1 className="text-2xl font-bold text-slate-900">订单核算</h1>
+      <p className="mt-1 text-sm text-slate-500">查找 PI、登记回款与费用，并核对每单成本。</p></header>
     <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void loadOrders(search.trim()).catch((cause) => setError(cause.message)); }}>
-        <input aria-label="搜索PI编号" placeholder="搜索PI编号" value={search} onChange={(event) => setSearch(event.target.value)}
-          className="h-9 min-w-48 rounded-lg border border-slate-300 px-3 text-sm" />
-        <button type="submit" className="rounded-lg bg-blue-600 px-4 text-sm text-white">搜索</button>
-        <select aria-label="选择PI" value={selectedId} onChange={(event) => selectOrder(event.target.value)}
-          className="h-9 min-w-72 flex-1 rounded-lg border border-slate-300 px-3 text-sm">
-          <option value="">请选择PI</option>
-          {orders.map((order) => <option key={order.id} value={order.id}>{order.order_number} · {order.customer_short_name}</option>)}
-        </select>
+      <h2 className="font-semibold text-slate-900">查找PI</h2>
+      <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={(event) => {
+        event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo });
+        selectOrder("");
+      }}>
+        <label className="min-w-[220px] flex-1 text-xs font-medium text-slate-600">PI订单号或客户简称
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="输入D开头订单号或客户简称"
+            className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal text-slate-900 focus:border-blue-500 focus:outline-none" />
+        </label>
+        <CompactDateRange label="PI确认日期" fromLabel="PI确认开始日期" toLabel="PI确认结束日期"
+          from={confirmedFrom} to={confirmedTo} onFromChange={setConfirmedFrom} onToChange={setConfirmedTo}
+          labelPlacement="above" />
+        <button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
+        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo("");
+          setPage(1); setFilters({ search: "", from: "", to: "" }); selectOrder(""); }}
+          className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button>
       </form>
+      <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
+        <div className="flex items-center justify-between gap-2"><h3 className="font-medium text-slate-800">查询结果 <span className="text-slate-500">{total} 单</span></h3>
+          {total > 20 ? <span className="text-xs text-slate-500">第 {page} / {Math.ceil(total / 20)} 页</span> : null}</div>
+        {ordersLoading ? <p role="status" className="py-4 text-slate-500">正在查找PI…</p>
+          : orders.length ? <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200">
+            <table className="min-w-[2100px] w-full text-right text-xs tabular-nums">
+              <thead className="bg-slate-50 text-slate-600"><tr>
+                <th className="px-3 py-2 text-left">PI订单号</th><th className="px-3 py-2">确认月份</th>
+                <th className="px-3 py-2 text-left">销售员</th><th className="px-3 py-2 text-left">客户</th>
+                <th className="px-3 py-2">PI销售额（原币）</th><th className="px-3 py-2">PI销售额 CNY</th>
+                <th className="px-3 py-2">实收（原币）</th><th className="px-3 py-2">实收 CNY</th>
+                <th className="px-3 py-2">待收（原币）</th><th className="px-3 py-2">最新成本 CNY</th>
+                <th className="px-3 py-2">包装费 CNY</th><th className="px-3 py-2">仓库其他费 CNY</th>
+                <th className="px-3 py-2">国际物流 CNY</th><th className="px-3 py-2">财务其他费 CNY</th>
+                <th className="px-3 py-2">应计提成参考 CNY</th><th className="px-3 py-2">参考利润率</th>
+                {canViewNetProfit ? <><th className="px-3 py-2">实际采购成本 CNY</th><th className="px-3 py-2">纯利 CNY</th></> : null}
+              </tr></thead>
+              <tbody className="divide-y divide-slate-100">{orders.map((order) => <tr key={order.id} className={selectedId === order.id ? "bg-blue-50" : "hover:bg-slate-50"}>
+                <td className="px-3 py-2 text-left"><button type="button" onClick={() => selectOrder(order.id)}
+                  aria-current={selectedId === order.id ? "true" : undefined} className="font-medium text-blue-700 hover:underline">{piNumber(order)}</button></td>
+                <td className="px-3 py-2">{order.confirmed_at ? new Date(order.confirmed_at).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" }) : "—"}</td>
+                <td className="px-3 py-2 text-left">{order.sales_user_name || "—"}</td>
+                <td className="px-3 py-2 text-left">{order.customer_short_name || "—"}</td>
+                <td className="px-3 py-2">{order.currency} {Number(order.total_amount).toFixed(2)}</td>
+                <td className="px-3 py-2">{amountText(order.total_cny)}</td>
+                <td className="px-3 py-2">{order.currency} {Number(order.summary.received_order_currency).toFixed(2)}</td>
+                <td className="px-3 py-2">{amountText(order.summary.received_cny)}</td>
+                <td className="px-3 py-2">{order.currency} {Number(order.summary.outstanding_order_currency).toFixed(2)}</td>
+                <td className="px-3 py-2">{amountText(order.summary.latest_cost_cny)}</td>
+                <td className="px-3 py-2">{order.warehouse_costs ? Number(order.warehouse_costs.packaging_cny).toFixed(2) : "待核算"}</td>
+                <td className="px-3 py-2">{order.warehouse_costs ? Number(order.warehouse_costs.shipping_cny + order.warehouse_costs.other_cny).toFixed(2) : "待核算"}</td>
+                <td className="px-3 py-2">{Number(order.summary.international_logistics_cny).toFixed(2)}</td>
+                <td className="px-3 py-2">{Number(order.summary.finance_other_cny).toFixed(2)}</td>
+                <td className="px-3 py-2">{amountText(order.summary.commission_reference_cny)}</td>
+                <td className="px-3 py-2">{order.summary.commission_reference_cny !== null && Number(order.total_cny) > 0
+                  ? `${(order.summary.commission_reference_cny / Number(order.total_cny) * 100).toFixed(2)}%` : "待核算"}</td>
+                {canViewNetProfit ? <><td className="px-3 py-2">{amountText(order.summary.actual_purchase_cost_cny)}</td>
+                  <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}</td></> : null}
+              </tr>)}</tbody>
+            </table>
+          </div> : <p className="py-4 text-slate-500">没有符合条件的PI，请调整筛选条件。</p>}
+        {orders.length ? <p className="mt-2 text-xs text-slate-500">费用列按已登记金额汇总；显示 0 不代表费用已核齐。利润待核算时不以 0 代替。点击 PI 订单号查看逐笔流水。</p> : null}
+        {total > 20 ? <AppPagination page={page} pageSize={20} total={total} itemLabel="张PI"
+          pageSizes={[20]} onPage={(next) => { selectOrder(""); setPage(next); }} onPageSize={() => {}} /> : null}
+      </div>
     </section>
     <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-      <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">历史PI财务记录</h2>
+      <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">历史PI待登记统计</h2>
         <button type="button" disabled={overviewLoading} onClick={() => void loadHistoricalOverview()} className="text-blue-700 hover:underline disabled:opacity-50">{overviewLoading ? "统计中…" : "查看统计"}</button>
-        <span className="text-xs text-slate-500">仅统计记录是否存在；费用可选，无记录不等于费用为零，也不影响历史PI交货代。</span></div>
-      {historicalOverview ? <div className="mt-3 grid gap-3 md:grid-cols-3">
-        {(["receipt", "logistics", "other"] as const).map((key) => <div key={key} className="rounded-lg bg-slate-50 p-3">
-          <div>{key === "receipt" ? "无回款登记" : key === "logistics" ? "无国际物流费记录" : "无其他费用记录"}：<b>{historicalOverview[key].count} 单</b></div>
-          <div className="mt-1 flex flex-wrap gap-2 text-xs">{historicalOverview[key].examples.map((item) => <button key={item.id} type="button" onClick={() => selectOrder(item.id, item.currency)} className="text-blue-700 hover:underline">{item.order_number}</button>)}</div>
-        </div>)}
+        <span className="text-xs text-slate-500">仅作提示，不限制历史 PI 发货。</span></div>
+      {historicalOverview ? <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+        <span>历史PI {historicalOverview.historical_count} 单</span>
+        <span>无回款登记 <b>{historicalOverview.receipt.count}</b> 单</span>
+        <span>无国际物流费记录 <b>{historicalOverview.logistics.count}</b> 单</span>
+        <span>无其他费用记录 <b>{historicalOverview.other.count}</b> 单</span>
       </div> : null}
     </section>
     {error ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
     {loading ? <p role="status" className="text-sm text-slate-500">正在加载PI财务明细…</p> : null}
     {detail ? <>
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-3"><h2 className="text-base font-semibold">{detail.order.order_number}</h2><span className="text-sm text-slate-500">{detail.order.customer_short_name}</span><PiPaymentStatusBadge payment={detail.payment_status} showRate/></div>
+        <div className="flex flex-wrap items-center gap-3"><h2 className="text-base font-semibold">{piNumber(detail.order)}</h2><span className="text-sm text-slate-500">{detail.order.customer_short_name}</span><PiPaymentStatusBadge payment={detail.payment_status} showRate/></div>
         <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-lg bg-slate-50 p-3">PI销售额<br/><b>{amountText(detail.order.total_cny)}</b></div>
           <div className="rounded-lg bg-blue-50 p-3">累计回款<br/><b>{detail.order.currency} {Number(detail.summary.received_order_currency).toFixed(2)}</b><small className="block">实际到账 CNY {Number(detail.summary.received_cny).toFixed(2)}</small></div>
           <div className="rounded-lg bg-amber-50 p-3">待收金额<br/><b>{detail.order.currency} {Number(detail.summary.outstanding_order_currency).toFixed(2)}</b></div>
-          <div className="rounded-lg bg-emerald-50 p-3">应计提成参考{detail.cost_review.reviewed && detail.summary.calculation_ready ? "" : "（暂估）"}<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">PI销售额－最新成本－仓库与财务费用；尚未计算提成比例</small></div>
+          <div className="rounded-lg bg-emerald-50 p-3">应计提成参考<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">销售额－最新成本－费用；非最终提成</small></div>
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
           <span>最新成本 {amountText(detail.summary.latest_cost_cny)}</span>
@@ -201,11 +278,12 @@ export function PiFinanceLedger() {
           {detail.can_view_net_profit ? <><span>实际采购成本 {amountText(detail.summary.actual_purchase_cost_cny)}</span>
             <b className="text-emerald-800">{detail.cost_review.reviewed && detail.summary.net_profit_cny !== null ? "实际纯利" : "纯利暂估"} {amountText(detail.summary.net_profit_cny)}</b></> : null}
         </div>
+        <div className="mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <span className="font-medium">{detail.cost_review.reviewed ? "费用已核齐" : "费用未核齐"} · {detail.summary.calculation_ready ? "成本可核算" : "成本或交货待补齐"}</span>
+          {!detail.cost_review.reviewed ? <span className="ml-2">未登记费用不能视为零，利润仅供暂估。</span> : null}
+          {!detail.summary.calculation_ready ? <span className="ml-2">应计提成参考待核算。</span> : null}
+        </div>
         <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-          <span className={detail.cost_review.reviewed ? "text-emerald-700" : "text-amber-700"}>
-            {detail.cost_review.reviewed ? detail.summary.calculation_ready ? "财务费用已核齐。" : "财务费用已核齐；其他成本或交货数据仍待补齐。"
-              : "财务费用未核齐：未登记不代表 CNY 0，利润仅按已登记流水暂估。"}
-          </span>
           {detail.can_record_expense && !detail.cost_review.reviewed ? <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1"><input type="checkbox" checked={costsVerified}
               onChange={(event) => setCostsVerified(event.target.checked)} />已核实国际物流费和其他财务费用；未登记的费用确认为 0</label>
@@ -213,7 +291,6 @@ export function PiFinanceLedger() {
               onClick={() => void confirmCosts()} className="rounded border border-emerald-300 px-2 py-1 text-emerald-800 disabled:opacity-50">确认费用已核齐</button>
           </div> : null}
         </div>
-        {!detail.summary.calculation_ready ? <p className="mt-2 text-xs text-amber-700">成本来源、仓库费用或交货进度尚未齐全，应计提成金额暂不核算。</p> : null}
       </section>
       {detail.can_record_receipt || detail.can_record_expense ? <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold">登记财务流水</h2>

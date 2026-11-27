@@ -128,7 +128,7 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "stock.submit", label: "确认备货草稿", group: "采购管理", description: "仓库员确认历史报价产生的备货草稿；PI由销售确认后自动提交", kind: "ACTION" },
   { code: "stock.export", label: "导出备货单", group: "采购管理", description: "按备货模板导出备货Excel", kind: "ACTION" },
 
-  { code: "finance.ledger.view", label: "客户回款", group: "财务管理", description: "查看PI客户回款、财务费用和最新成本口径应计提成金额；纯利另行授权", kind: "PAGE" },
+  { code: "finance.ledger.view", label: "订单核算", group: "财务管理", description: "查看PI回款、财务费用和最新成本口径应计提成金额；纯利另行授权", kind: "PAGE" },
   { code: "finance.ledger.data_all", label: "查看全部PI财务流水", group: "财务管理", description: "查看全部PI回款与财务费用；未授权时仅查看本人负责的PI", kind: "DATA" },
   { code: "finance.receipts.manage", label: "登记客户回款", group: "财务管理", description: "登记多次客户回款及冲正流水", kind: "ACTION" },
   { code: "finance.expenses.manage", label: "登记财务费用", group: "财务管理", description: "登记实际国际物流和其他财务费用及冲正流水", kind: "ACTION" },

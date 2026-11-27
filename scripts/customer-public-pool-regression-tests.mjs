@@ -164,7 +164,7 @@ assert.match(searchableMultiSelect, /showCounts = false[\s\S]*showCounts && item
 assert.doesNotMatch(orderApi, /stock:stock_orders\(/, "销售订单列表不得使用存在双外键歧义的嵌套关系");
 assert.match(orderApi, /\.in\("sales_order_id", orderIds\)/, "备货单应按明确 sales_order_id 查询并合并");
 assert.match(sidebar, /dtsmart-sidebar-collapsed/, "侧栏收起状态应跨页面持久化");
-assert.match(sidebar, /!profile \|\| evaluatePermission\(/, "侧栏在资料短暂加载失败时保持可用，核验成功后按共享权限判定菜单");
+assert.match(sidebar, /Boolean\(profile && evaluatePermission\(/, "未核验当前用户前不得展示受保护菜单，核验后按共享权限判定");
 assert.match(sidebar, /href: "\/customers\/pool"/, "客户中心必须提供客户公海入口");
 assert.doesNotMatch(sidebar, /label: "客户导入"/, "客户中心不得保留含义不清的独立客户导入二级菜单");
 assert.match(poolView, /CUSTOMER_LIST_COLUMNS[\s\S]*CUSTOMER_LIST_DEFAULT_COLUMNS[\s\S]*customerListSortField/, "客户公海和我的客户必须共用字段及排序规则");
