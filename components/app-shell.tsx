@@ -71,9 +71,9 @@ const menu = [
     { label: "供应商退货", href: "/supplier-returns", permission: "suppliers.returns.view" },
   ] },
   { label: "财务管理", icon: WalletCards, defaultHref: "/finance/ledger", children: [
-    { label: "客户回款", href: "/finance/ledger", permission: "finance.ledger.view" },
+    { label: "订单核算", href: "/finance/ledger", permission: "finance.ledger.view" },
     { label: "供应商对账", href: "/supplier-reconciliation", permission: "supplier.reconciliation.view" },
-    { label: "退货财务核对", href: "/finance/supplier-returns", permission: "suppliers.returns.view" },
+    { label: "退货财务核对", href: "/finance/supplier-returns", permission: "suppliers.returns.credit" },
     { label: "财务设置", href: "/finance/settings", permission: "pi.rates.view" },
   ] },
   { label: "报表中心", href: "/reports", icon: BarChart3, permission: "reports.view" },
@@ -138,7 +138,7 @@ const pageTitles: Array<[RegExp, string]> = [
   [/^\/suppliers$/, "采购管理 / 供应商档案"],
   [/^\/supplier-returns$/, "采购管理 / 供应商退货"],
   [/^\/supplier-reconciliation$/, "财务管理 / 供应商对账"],
-  [/^\/finance\/ledger$/, "财务管理 / 客户回款"],
+  [/^\/finance\/ledger$/, "财务管理 / 订单核算"],
   [/^\/finance\/supplier-returns$/, "财务管理 / 退货财务核对"],
   [/^\/finance\/settings$/, "财务管理 / 财务设置"],
   [/^\/reports$/, "报表中心"],
@@ -713,16 +713,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   // inherit stale browser storage and unexpectedly widen after a refresh.
   const effectiveWidth = collapsed ? 76 : 224;
   const sidebarDark = sidebarMode === "dark";
-  // Do not turn a transient profile refresh into an empty sidebar.  The API
-  // remains the permission boundary; this only keeps the shell usable while
-  // the current session profile is still loading or a request briefly fails.
-  const canSeePermission = (permission: string) => !profile || evaluatePermission({
+  // Hide protected navigation until the current session profile is known.
+  // A transient refresh keeps the last verified profile in state.
+  const canSeePermission = (permission: string) => Boolean(profile && evaluatePermission({
     role: profile.role,
     permissions: profile.permissions,
     // The menu contains page permissions only. Subordinate data is still
     // checked separately by the server when a report is requested.
     supervisor_can_view_subordinates: true,
-  }, permission);
+  }, permission));
   function toggleSidebarMode() {
     const next = sidebarDark ? "light" : "dark";
     setSidebarMode(next);
@@ -772,7 +771,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             const children = item.children.filter((child) => child.href === "/finance/settings"
               ? canSeePermission("pi.rates.view") || canSeePermission("pi.accounts.view")
               : child.href === "/supplier-returns"
-                ? canSeePermission("suppliers.returns.view") && canSeePermission("suppliers.returns.manage")
+                ? canSeePermission("suppliers.returns.view")
+                  && (canSeePermission("suppliers.returns.manage") || !canSeePermission("suppliers.returns.credit"))
                 : canSeePermission(child.permission));
             if (!children.length) return null;
             const selected = children.some((child) => !("disabled" in child && child.disabled) && isActive(path, child.href, fromPool));
