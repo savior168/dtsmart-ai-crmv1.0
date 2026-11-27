@@ -5,6 +5,14 @@ export type PiFinanceEntry = {
   applied_order_amount: number | null;
 };
 
+export function piFinanceMonth(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" }).formatToParts(date);
+  return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}`;
+}
+
 export type PiCostLine = { id: string; quantity: number };
 export type PiCostSource = {
   stock_order_item_id: string;
@@ -21,6 +29,7 @@ export function summarizePiFinance(input: {
   warehouseExpenses: { packaging_cny: number; shipping_cny: number; other_cny: number } | null;
   entries: PiFinanceEntry[];
   allShipped: boolean;
+  costsReviewed?: boolean;
 }) {
   const cents = (value: number) => Math.round(value * 100);
   const amount = (value: number) => cents(value) / 100;
@@ -58,7 +67,11 @@ export function summarizePiFinance(input: {
   const salesCents = input.orderTotalCny !== null && Number.isFinite(input.orderTotalCny)
     && input.orderTotalCny > 0 && Number.isSafeInteger(cents(input.orderTotalCny)) ? cents(input.orderTotalCny) : null;
   const expenseCents = warehouseCents === null ? null : warehouseCents + cents(logistics) + cents(financeOther);
-  const canFinalize = input.allShipped && sourceComplete && warehouseCents !== null && salesCents !== null;
+  const costReady = input.allShipped && sourceComplete && warehouseCents !== null;
+  const canFinalize = costReady && salesCents !== null;
+  const grossReady = costReady && latestComplete && input.costsReviewed === true
+    && due <= 0 && receiptCny > 0 && expenseCents !== null;
+  const grossCents = grossReady ? cents(receiptCny) - latestCents - expenseCents! : null;
   return {
     received_order_currency: receiptApplied,
     received_cny: receiptCny,
@@ -68,10 +81,11 @@ export function summarizePiFinance(input: {
     warehouse_expenses_cny: warehouseCents === null ? null : warehouseCents / 100,
     international_logistics_cny: logistics,
     finance_other_cny: financeOther,
-    commission_reference_cny: canFinalize && latestComplete && expenseCents !== null
-      ? (salesCents! - latestCents - expenseCents) / 100 : null,
+    gross_profit_cny: grossCents === null ? null : grossCents / 100,
+    profit_rate_pct: grossCents === null ? null : grossCents / cents(receiptCny) * 100,
+    commission_reference_cny: grossCents === null ? null : grossCents / 100,
     net_profit_cny: canFinalize && expenseCents !== null
       ? (salesCents! - purchaseCents - expenseCents) / 100 : null,
-    calculation_ready: canFinalize && latestComplete,
+    calculation_ready: costReady && latestComplete,
   };
 }

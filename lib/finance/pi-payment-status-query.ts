@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assessPiPayment, type PiPaymentStatus, type PiPaymentStatusView } from "@/lib/finance/pi-payment-status";
 
-type Order = { id: string; currency: string; total_amount: number; payment_shipment_control_required: boolean };
+type Order = { id: string; currency: string; total_amount: number; created_at: string; payment_shipment_control_required: boolean };
 type Receipt = { sales_order_id: string; currency: string; direction: number; applied_order_amount: number | null };
 
 export async function loadPiPaymentStatuses(orders: Order[]): Promise<Map<string, PiPaymentStatus>> {
@@ -36,7 +36,7 @@ export async function loadPiPaymentStatusesForIds(orderIds: string[]): Promise<M
   const admin = createAdminClient();
   const orders: Order[] = [];
   for (let start = 0; start < orderIds.length; start += 40) {
-    const { data, error } = await admin.from("sales_orders").select("id,currency,total_amount,payment_shipment_control_required")
+    const { data, error } = await admin.from("sales_orders").select("id,currency,total_amount,created_at,payment_shipment_control_required")
       .in("id", orderIds.slice(start, start + 40));
     if (error) throw error;
     orders.push(...(data || []).map((order) => ({ ...order, total_amount: Number(order.total_amount) })));

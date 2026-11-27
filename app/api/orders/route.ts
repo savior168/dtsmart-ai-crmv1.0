@@ -197,7 +197,7 @@ export async function GET(request: NextRequest) {
     if (creators.error) throw creators.error;
     if (stockOrders.error) throw stockOrders.error;
     const paymentStatuses = await loadPiPaymentStatuses(rows.map((row) => ({ id: row.id,
-      currency: row.currency, total_amount: Number(row.total_amount),
+      currency: row.currency, total_amount: Number(row.total_amount), created_at: row.created_at,
       payment_shipment_control_required: row.payment_shipment_control_required })));
     const visibleStockIds = (stockOrders.data || []).map((item) => item.id);
     const stockItemsById = await loadStockProgressItems(relatedClient, visibleStockIds);

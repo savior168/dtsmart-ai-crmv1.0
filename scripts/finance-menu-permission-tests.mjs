@@ -38,18 +38,26 @@ assert.match(ledgerApi, /if \(salesUserId && salesUserId !== account\.id\) throw
 assert.match(ledgerApi, /else if \(salesUserId\) query = query\.eq\("sales_user_id", salesUserId\)/);
 assert.match(ledgerApi, /const salesPeople = hasPermission\(account, "finance\.ledger\.data_all"\)/);
 assert.match(ledgerView, /\{canRecord \? "登记\/查看" : "查看"\}/);
-assert.match(ledgerView, /scrollToOrder\.current === detail\.order\.id/);
-assert.match(ledgerView, /if \(id && id === selectedId\) \{/);
+assert.match(ledgerView, /role="dialog" aria-modal="true" aria-labelledby="pi-finance-drawer-title"/);
+assert.match(ledgerView, /if \(id && id === selectedId\) return/);
+assert.doesNotMatch(ledgerView, /scrollIntoView/);
+assert.match(ledgerView, /await loadDetail\(detail\.order\.id\);\s*await refreshOrders\(\)/);
 assert.match(ledgerApi, /canRecordReceipt \? await admin\.from\("pi_payment_accounts"\)/);
 assert.match(ledgerApi, /\.eq\("active", true\)\.eq\("currency", order\.currency\)/);
 assert.match(ledgerApi, /\.eq\("active", true\)\.eq\("currency", currency\)\.maybeSingle\(\)/);
 assert.match(ledgerApi, /warehouse_reference_number\.ilike\.%(?:\$\{search\})%/);
-assert.match(ledgerApi, /\.select\("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,confirmed_at,sales_user_id"/);
+assert.match(ledgerApi, /\.select\("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id"/);
 assert.match(ledgerView, /const piNumber = \(order: OrderBase\) => order\.warehouse_reference_number\?\.trim\(\) \|\| order\.order_number/);
-assert.match(ledgerView, /<h2 className="text-base font-semibold">\{piNumber\(detail\.order\)\}<\/h2>/);
+assert.match(ledgerView, /id="pi-finance-drawer-title"[\s\S]*?\{detail \? piNumber\(detail\.order\)/);
 assert.match(ledgerApi, /actual_purchase_cost_cny: canViewNetProfit \? summary\.actual_purchase_cost_cny : null/);
 assert.match(ledgerApi, /net_profit_cny: canViewNetProfit \? summary\.net_profit_cny : null/);
-assert.match(ledgerView, /\{canViewNetProfit \? <>[\s\S]*?实际采购成本 CNY[\s\S]*?纯利 CNY/);
-for (const column of ["PI销售额（原币）", "实收（原币）", "最新成本 CNY", "包装费 CNY",
-  "国际物流 CNY", "财务其他费 CNY", "应计提成参考 CNY"]) assert.ok(ledgerView.includes(column), column);
+assert.match(ledgerView, /detail\.can_view_net_profit \? <>[\s\S]*?实际采购成本[\s\S]*?纯利暂估/);
+const ledgerHead = ledgerView.match(/<table className="min-w-\[1900px\][\s\S]*?<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1];
+assert.ok(ledgerHead, "ledger table header");
+assert.deepEqual([...ledgerHead.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]), [
+  "订单号", "下单月份", "订单记录日期", "销售人员", "客户名称", "PI总金额", "已收款", "未收款", "销售成本 CNY", "包装费 CNY",
+  "国际物流费 CNY", "其他费用 CNY", "报销费用 CNY", "毛利润 CNY", "利润率", "应计提成金额 CNY", "结算月份", "操作",
+]);
+assert.match(ledgerView, /title=\{order\.warehouse_costs \? \[/);
+assert.match(ledgerApi, /SET_SETTLEMENT_MONTH[\s\S]*finance\.expenses\.manage/);
 console.log("Finance return-menu permission boundary passed");

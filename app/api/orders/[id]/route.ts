@@ -140,6 +140,7 @@ export async function GET(
     const warehouseCostActorNames = new Map((warehouseCostActors.data || []).map((entry) => [entry.id, entry.name || entry.email || "已离职用户"]));
     const paymentStatuses = await loadPiPaymentStatuses([{ id, currency: order.data.currency,
       total_amount: Number(order.data.total_amount),
+      created_at: order.data.created_at,
       payment_shipment_control_required: order.data.payment_shipment_control_required }]);
     return NextResponse.json({
       payment_status: paymentStatuses.get(id) || null,

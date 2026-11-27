@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authErrorStatus, hasPermission, requirePermission } from "@/lib/auth/current-user";
-import { summarizePiFinance, type PiCostSource, type PiFinanceEntry } from "@/lib/finance/pi-finance";
+import { piFinanceMonth, summarizePiFinance, type PiCostSource, type PiFinanceEntry } from "@/lib/finance/pi-finance";
 import { loadPiCostReviewHash } from "@/lib/finance/pi-cost-review";
 import { parsePiLedgerSearch } from "@/lib/finance/pi-ledger-search";
 import { assessPiPayment } from "@/lib/finance/pi-payment-status";
@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = /^\d{4}-\d{2}-\d{2}$/;
 const currencyCode = /^[A-Z]{3}$/;
+const settlementMonth = /^\d{4}-(0[1-9]|1[0-2])$/;
 const money = (value: unknown) => typeof value === "number" && Number.isFinite(value)
   && value > 0 && value <= 99999999999999.99
   && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest) {
     if (request.nextUrl.searchParams.get("overview") === "legacy") {
       const orders = await readAll<{ id: string; order_number: string; warehouse_reference_number: string | null; currency: string }>((offset) => {
         let query = admin.from("sales_orders").select("id,order_number,warehouse_reference_number,currency")
-          .eq("payment_shipment_control_required", false)
+          .lt("created_at", "2026-12-01T00:00:00+08:00")
           .neq("status", "DRAFT").neq("status", "CANCELLED")
           .order("id").range(offset, offset + 999);
         if (!hasPermission(account, "finance.ledger.data_all")) query = query.eq("sales_user_id", account.id);
@@ -89,7 +90,7 @@ export async function GET(request: NextRequest) {
     if (!orderId) {
       const { search, from, toExclusive, salesUserId, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
       let query = admin.from("sales_orders")
-        .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,confirmed_at,sales_user_id", { count: "exact" })
+        .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id", { count: "exact" })
         .neq("status", "DRAFT").neq("status", "CANCELLED").order("confirmed_at", { ascending: false })
         .order("id", { ascending: false });
       if (!hasPermission(account, "finance.ledger.data_all")) {
@@ -109,7 +110,7 @@ export async function GET(request: NextRequest) {
       const stockRows = orderIds.length ? await readAll<{ id: string; sales_order_id: string }>((offset) => admin
         .from("stock_orders").select("id,sales_order_id").in("sales_order_id", orderIds).order("id").range(offset, offset + 999)) : [];
       const stockIds = stockRows.map((stock) => stock.id);
-      const [lines, warehouseExpenses, financeEntries] = await Promise.all([
+      const [lines, warehouseExpenses, financeEntries, settlements, reviews, expenseItems] = await Promise.all([
         stockIds.length ? readAll<{ id: string; stock_order_id: string; quantity: number; shipped_quantity: number }>((offset) => admin
           .from("stock_order_items").select("id,stock_order_id,quantity,shipped_quantity")
           .in("stock_order_id", stockIds).is("pi_amendment_cancelled_at", null).order("id").range(offset, offset + 999)) : [],
@@ -119,7 +120,27 @@ export async function GET(request: NextRequest) {
         orderIds.length ? readAll<PiFinanceEntry & { sales_order_id: string }>((offset) => admin
           .from("pi_finance_entries").select("sales_order_id,entry_kind,direction,amount_cny,applied_order_amount")
           .in("sales_order_id", orderIds).order("id").range(offset, offset + 999)) : [],
+        orderIds.length ? readAll<{ sales_order_id: string; settlement_month: string; updated_at: string }>((offset) => admin
+          .from("pi_finance_settlement_months").select("sales_order_id,settlement_month,updated_at")
+          .in("sales_order_id", orderIds).order("sales_order_id").range(offset, offset + 999)) : [],
+        orderIds.length ? readAll<{ sales_order_id: string; snapshot_hash: string }>((offset) => admin
+          .from("pi_finance_cost_reviews").select("sales_order_id,snapshot_hash")
+          .in("sales_order_id", orderIds).order("reviewed_at", { ascending: false }).order("id", { ascending: false })
+          .range(offset, offset + 999)) : [],
+        stockIds.length ? readAll<{ id: string; stock_order_id: string; expense_type: string; amount_cny: number; expense_item: string | null }>((offset) => admin
+          .from("stock_order_expense_entries").select("id,stock_order_id,expense_type,amount_cny,expense_item")
+          .in("stock_order_id", stockIds).order("id").range(offset, offset + 999)) : [],
       ]);
+      const expenseCorrections: Array<{ entry_id: string; revised_cny: number; expense_item: string | null }> = [];
+      for (let index = 0; index < expenseItems.length; index += 50) {
+        expenseCorrections.push(...await readAll((offset) => admin.from("stock_order_expense_entry_corrections")
+          .select("entry_id,revised_cny,expense_item").in("entry_id", expenseItems.slice(index, index + 50).map((item) => item.id))
+          .order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + 999)));
+      }
+      const latestCorrection = new Map<string, typeof expenseCorrections[number]>();
+      for (const item of expenseCorrections) if (!latestCorrection.has(item.entry_id)) latestCorrection.set(item.entry_id, item);
+      const latestReview = new Map<string, string>();
+      for (const item of reviews) if (!latestReview.has(item.sales_order_id)) latestReview.set(item.sales_order_id, item.snapshot_hash);
       const lineIds = lines.map((line) => line.id);
       const costSources: PiCostSource[] = [];
       for (let index = 0; index < lineIds.length; index += 50) {
@@ -134,11 +155,11 @@ export async function GET(request: NextRequest) {
         ? await readAll<{ id: string; name: string; status: string }>((offset) => admin.from("users")
           .select("id,name,status").in("role", ["ADMIN", "SUPERVISOR", "SALES"])
           .order("name").order("id").range(offset, offset + 999)) : [];
-      const orders = pageOrders.map((order) => {
+      const orders = await Promise.all(pageOrders.map(async (order) => {
         const stockId = stockRows.find((stock) => stock.sales_order_id === order.id)?.id;
         const orderLines = lines.filter((line) => line.stock_order_id === stockId);
         const expense = warehouseExpenses.find((item) => item.stock_order_id === stockId);
-        const summary = summarizePiFinance({ orderAmount: Number(order.total_amount),
+        const financeInput = { orderAmount: Number(order.total_amount),
           orderTotalCny: order.total_cny == null ? null : Number(order.total_cny),
           lines: orderLines.map((line) => ({ id: line.id, quantity: Number(line.quantity) })),
           sources: costSources.filter((source) => orderLines.some((line) => line.id === source.stock_order_item_id))
@@ -151,20 +172,34 @@ export async function GET(request: NextRequest) {
             entry_kind: entry.entry_kind, direction: Number(entry.direction), amount_cny: Number(entry.amount_cny),
             applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
           allShipped: Boolean(orderLines.length && orderLines.every((line) => Number(line.shipped_quantity) >= Number(line.quantity))),
-        });
+        };
+        let summary = summarizePiFinance(financeInput);
+        if (summary.calculation_ready && summary.outstanding_order_currency <= 0 && summary.received_cny > 0
+          && latestReview.has(order.id)) {
+          const currentHash = await loadPiCostReviewHash(admin, order.id);
+          if (currentHash === latestReview.get(order.id)) summary = summarizePiFinance({ ...financeInput, costsReviewed: true });
+        }
+        const stockExpenseItems = expenseItems.filter((item) => item.stock_order_id === stockId && item.expense_type === "OTHER")
+          .map((item) => ({ type: item.expense_type, name: latestCorrection.get(item.id)?.expense_item || item.expense_item,
+            amount_cny: Number(latestCorrection.get(item.id)?.revised_cny ?? item.amount_cny) }))
+          .filter((item) => item.amount_cny > 0);
+        const settlement = settlements.find((item) => item.sales_order_id === order.id);
         return { ...order, sales_user_name: salesUsers.find((user) => user.id === order.sales_user_id)?.name || null,
+          settlement_month: settlement?.settlement_month?.slice(0, 7) || piFinanceMonth(order.confirmed_at || order.created_at),
+          settlement_updated_at: settlement?.updated_at || null,
           summary: { ...summary,
           actual_purchase_cost_cny: canViewNetProfit ? summary.actual_purchase_cost_cny : null,
           net_profit_cny: canViewNetProfit ? summary.net_profit_cny : null },
           warehouse_costs: expense ? { packaging_cny: Number(expense.packaging_cost_cny),
-            shipping_cny: Number(expense.shipping_expenses_cny), other_cny: Number(expense.procurement_expenses_cny) } : null };
-      });
+            shipping_cny: Number(expense.shipping_expenses_cny), other_cny: Number(expense.procurement_expenses_cny),
+            items: stockExpenseItems } : null };
+      }));
       return NextResponse.json({ orders, total: count || 0, page, page_size: pageSize,
         can_view_net_profit: canViewNetProfit, can_record_receipt: canRecordReceipt,
         can_record_expense: canRecordExpense, sales_people: salesPeople });
     }
     const { data: order, error: orderError } = await admin.from("sales_orders")
-      .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,status,pi_revision,confirmed_at,sales_user_id")
+      .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,status,pi_revision,confirmed_at,created_at,sales_user_id")
       .eq("id", orderId).maybeSingle();
     if (orderError) throw orderError;
     if (!order) return NextResponse.json({ error: "PI不存在" }, { status: 404 });
@@ -220,7 +255,8 @@ export async function GET(request: NextRequest) {
       .select("allow_partial_paid_handoff").eq("id", true).single();
     if (policyError) throw policyError;
     const paymentStatus = assessPiPayment({ id: order.id, currency: order.currency,
-      total_amount: Number(order.total_amount), payment_shipment_control_required: order.payment_shipment_control_required }, entries.filter((entry) => entry.entry_kind === "RECEIPT")
+      total_amount: Number(order.total_amount), created_at: order.created_at,
+      payment_shipment_control_required: order.payment_shipment_control_required }, entries.filter((entry) => entry.entry_kind === "RECEIPT")
       .map((entry) => ({ sales_order_id: order.id, currency: entry.currency,
         direction: Number(entry.direction), applied_order_amount: entry.applied_order_amount })),
       shipmentPolicy.allow_partial_paid_handoff);
@@ -229,14 +265,33 @@ export async function GET(request: NextRequest) {
       .select("snapshot_hash,reviewed_at").eq("sales_order_id", orderId)
       .order("reviewed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
     if (reviewError) throw reviewError;
+    const { data: settlement, error: settlementError } = await admin.from("pi_finance_settlement_months")
+      .select("settlement_month,updated_at").eq("sales_order_id", orderId).maybeSingle();
+    if (settlementError) throw settlementError;
+    const reviewed = latestReview?.snapshot_hash === reviewHash;
+    const reviewedSummary = reviewed ? summarizePiFinance({
+      orderAmount: Number(order.total_amount), orderTotalCny: order.total_cny == null ? null : Number(order.total_cny),
+      lines: (stockLines || []).map((line) => ({ id: line.id, quantity: Number(line.quantity) })),
+      sources: sources.map((source) => ({ ...source, quantity: Number(source.quantity),
+        purchase_unit_price_cny: Number(source.purchase_unit_price_cny),
+        warehouse_actual_unit_cost_cny: source.warehouse_actual_unit_cost_cny == null ? null : Number(source.warehouse_actual_unit_cost_cny) })),
+      warehouseExpenses: expenses ? { packaging_cny: Number(expenses.packaging_cost_cny),
+        shipping_cny: Number(expenses.shipping_expenses_cny), other_cny: Number(expenses.procurement_expenses_cny) } : null,
+      entries: entries.map((entry) => ({ entry_kind: entry.entry_kind, direction: Number(entry.direction),
+        amount_cny: Number(entry.amount_cny), applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
+      allShipped: Boolean(stockLines?.length && stockLines.every((line) => Number(line.shipped_quantity) >= Number(line.quantity))),
+      costsReviewed: true,
+    }) : summary;
     return NextResponse.json({ order, entries, payment_accounts: accounts?.data || [], payment_status: paymentStatus,
-      cost_review: { reviewed: latestReview?.snapshot_hash === reviewHash,
+      settlement_month: settlement?.settlement_month?.slice(0, 7) || piFinanceMonth(order.confirmed_at || order.created_at),
+      settlement_updated_at: settlement?.updated_at || null,
+      cost_review: { reviewed,
         snapshot_hash: hasPermission(account, "finance.expenses.manage") ? reviewHash : null,
-        reviewed_at: latestReview?.snapshot_hash === reviewHash ? latestReview.reviewed_at : null },
+        reviewed_at: reviewed ? latestReview.reviewed_at : null },
       summary: {
-      ...summary,
-      actual_purchase_cost_cny: canViewNetProfit ? summary.actual_purchase_cost_cny : null,
-      net_profit_cny: canViewNetProfit ? summary.net_profit_cny : null,
+      ...reviewedSummary,
+      actual_purchase_cost_cny: canViewNetProfit ? reviewedSummary.actual_purchase_cost_cny : null,
+      net_profit_cny: canViewNetProfit ? reviewedSummary.net_profit_cny : null,
     }, can_view_net_profit: canViewNetProfit,
     can_record_receipt: canRecordReceipt,
     can_record_expense: hasPermission(account, "finance.expenses.manage") });
@@ -250,9 +305,40 @@ export async function POST(request: NextRequest) {
   try {
     await requirePermission("finance.ledger.view");
     const body = await request.json() as Record<string, unknown>;
-    if (body.action !== "REVERSE" && body.action !== "RECORD" && body.action !== "CONFIRM_COSTS") throw new Error("流水操作类型无效");
+    if (body.action !== "REVERSE" && body.action !== "RECORD" && body.action !== "CONFIRM_COSTS" && body.action !== "SET_SETTLEMENT_MONTH") throw new Error("流水操作类型无效");
     const action = body.action;
     const admin = createAdminClient();
+    if (action === "SET_SETTLEMENT_MONTH") {
+      const { account } = await requirePermission("finance.expenses.manage");
+      const orderId = String(body.sales_order_id || "");
+      const month = String(body.settlement_month || "");
+      const expected = body.expected_updated_at;
+      if (!uuid.test(orderId) || !settlementMonth.test(month)
+        || expected !== null && (typeof expected !== "string" || Number.isNaN(Date.parse(expected)))) {
+        throw new Error("结算月份或版本信息无效");
+      }
+      const { data: order, error: orderError } = await admin.from("sales_orders")
+        .select("id,status,sales_user_id").eq("id", orderId).maybeSingle();
+      if (orderError) throw orderError;
+      if (!order || order.status === "DRAFT" || order.status === "CANCELLED") throw new Error("PI不存在或不可设置结算月份");
+      if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
+      const value = `${month}-01`;
+      if (expected === null) {
+        const { data, error } = await admin.from("pi_finance_settlement_months")
+          .insert({ sales_order_id: orderId, settlement_month: value, updated_by: account.id })
+          .select("settlement_month,updated_at").single();
+        if (error?.code === "23505") throw new Error("结算月份已被其他人修改，请刷新后重试");
+        if (error) throw error;
+        return NextResponse.json({ settlement_month: data.settlement_month.slice(0, 7), settlement_updated_at: data.updated_at });
+      }
+      const { data, error } = await admin.from("pi_finance_settlement_months")
+        .update({ settlement_month: value, updated_by: account.id, updated_at: new Date().toISOString() })
+        .eq("sales_order_id", orderId).eq("updated_at", expected)
+        .select("settlement_month,updated_at").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("结算月份已被其他人修改，请刷新后重试");
+      return NextResponse.json({ settlement_month: data.settlement_month.slice(0, 7), settlement_updated_at: data.updated_at });
+    }
     if (action === "CONFIRM_COSTS") {
       const { account } = await requirePermission("finance.expenses.manage");
       const orderId = String(body.sales_order_id || "");
