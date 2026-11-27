@@ -25,7 +25,7 @@ assert.match(migration, /alter column payment_shipment_control_required set defa
 assert.match(migration, /pi_payment_shipment_control_immutable before insert or update/);
 assert.match(migration, /新建PI必须启用回款出货规则/);
 assert.match(migration, /if pi\.payment_shipment_control_required then/);
-const cutoffMigration = readFileSync(new URL("../supabase/migrations/20261127081000_pi_payment_handoff_december_cutoff.sql", import.meta.url), "utf8");
+const cutoffMigration = readFileSync(new URL("../supabase/migrations/20261127080146_pi_payment_handoff_december_cutoff_20261127.sql", import.meta.url), "utf8");
 assert.match(cutoffMigration, /pi\.created_at >= timestamptz ''2026-12-01 00:00:00\+08''/);
 assert.match(migration, /partial_allowed is distinct from true/);
 assert.match(migration, /actor\.role<>'ADMIN'/);
