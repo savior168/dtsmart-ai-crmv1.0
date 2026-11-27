@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CompactDateRange } from "@/components/ui/compact-date-range";
 import { AppPagination } from "@/components/ui/app-pagination";
+import { AppSelect } from "@/components/ui/app-select";
 import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
+import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } from "@/lib/reports/date-presets";
 
 type OrderBase = { id: string; order_number: string; warehouse_reference_number: string | null; customer_short_name: string; currency: string;
   total_amount: number; total_cny: number | null; confirmed_at: string | null };
@@ -43,10 +45,14 @@ export function PiFinanceLedger() {
   const [search, setSearch] = useState("");
   const [confirmedFrom, setConfirmedFrom] = useState("");
   const [confirmedTo, setConfirmedTo] = useState("");
-  const [filters, setFilters] = useState({ search: "", from: "", to: "" });
+  const [datePreset, setDatePreset] = useState("");
+  const [salesUserId, setSalesUserId] = useState("");
+  const [salesPeople, setSalesPeople] = useState<Array<{ id: string; name: string; status: string }>>([]);
+  const [filters, setFilters] = useState({ search: "", from: "", to: "", salesUserId: "" });
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [canViewNetProfit, setCanViewNetProfit] = useState(false);
+  const [canRecord, setCanRecord] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -70,15 +76,20 @@ export function PiFinanceLedger() {
   const detailRequest = useRef(0);
   const pendingRecordRequest = useRef<string | null>(null);
   const pendingReverseRequest = useRef<string | null>(null);
+  const entrySection = useRef<HTMLElement | null>(null);
+  const detailSection = useRef<HTMLElement | null>(null);
+  const scrollToOrder = useRef<string | null>(null);
 
   const loadOrders = useCallback(async (currentFilters: typeof filters, currentPage: number) => {
     const params = new URLSearchParams({ search: currentFilters.search, from: currentFilters.from,
-      to: currentFilters.to, page: String(currentPage) });
+      to: currentFilters.to, sales_user_id: currentFilters.salesUserId, page: String(currentPage) });
     const response = await fetch(`/api/finance/pi-ledger?${params}`, { cache: "no-store" });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "PI列表加载失败");
     return { orders: body.orders as OrderOption[], total: Number(body.total) || 0,
-      canViewNetProfit: body.can_view_net_profit === true };
+      canViewNetProfit: body.can_view_net_profit === true,
+      canRecord: body.can_record_receipt === true || body.can_record_expense === true,
+      salesPeople: body.sales_people as Array<{ id: string; name: string; status: string }> };
   }, []);
   const loadDetail = useCallback(async (id: string) => {
     const requestNumber = ++detailRequest.current;
@@ -100,9 +111,10 @@ export function PiFinanceLedger() {
   }
   useEffect(() => {
     let active = true;
-    setOrdersLoading(true); setOrders([]); setTotal(0); setCanViewNetProfit(false); setError("");
+    setOrdersLoading(true); setOrders([]); setTotal(0); setCanViewNetProfit(false); setCanRecord(false); setSalesPeople([]); setError("");
     void loadOrders(filters, page).then((result) => { if (active) { setOrders(result.orders || []); setTotal(result.total);
-      setCanViewNetProfit(result.canViewNetProfit); } })
+      setCanViewNetProfit(result.canViewNetProfit); setCanRecord(result.canRecord);
+      setSalesPeople(result.salesPeople || []); } })
       .catch((cause) => { if (active) setError(cause.message); })
       .finally(() => { if (active) setOrdersLoading(false); });
     return () => { active = false; };
@@ -116,7 +128,14 @@ export function PiFinanceLedger() {
     return () => { active = false; };
   }, [selectedId, loadDetail]);
   function selectOrder(id: string, fallbackCurrency?: string) {
+    if (id && id === selectedId) {
+      if (detail) (detail.can_record_receipt || detail.can_record_expense ? entrySection.current : detailSection.current)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      else scrollToOrder.current = id;
+      return;
+    }
     detailRequest.current++; setDetail(null); setSelectedId(id); setReverseId(""); setReverseReason(""); setAmount(""); setAmountCny("");
+    scrollToOrder.current = id || null;
     setCostsVerified(false);
     const order = orders.find((item) => item.id === id);
     setCurrency(order?.currency || fallbackCurrency || "CNY");
@@ -128,6 +147,13 @@ export function PiFinanceLedger() {
     [selectedId, kind, entryDate, currency, amount, amountCny, paymentAccountId, itemName, reference, note]);
   useEffect(() => { pendingReverseRequest.current = null; }, [reverseId, reverseReason]);
   useEffect(() => { setCostsVerified(false); }, [detail?.cost_review.snapshot_hash]);
+  useEffect(() => {
+    if (detail && scrollToOrder.current === detail.order.id) {
+      scrollToOrder.current = null;
+      (detail.can_record_receipt || detail.can_record_expense ? entrySection.current : detailSection.current)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [detail]);
   function changeKind(next: Kind) {
     setKind(next); setCurrency(next === "RECEIPT" ? detail?.order.currency || "CNY" : "CNY");
     setAmount(""); setAmountCny(""); setItemName(""); setPaymentAccountId(""); setError("");
@@ -185,9 +211,9 @@ export function PiFinanceLedger() {
     <header><h1 className="text-2xl font-bold text-slate-900">订单核算</h1>
       <p className="mt-1 text-sm text-slate-500">查找 PI、登记回款与费用，并核对每单成本。</p></header>
     <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <h2 className="font-semibold text-slate-900">查找PI</h2>
-      <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={(event) => {
-        event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo });
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
+        event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo,
+          salesUserId: salesUserId === "all" ? "" : salesUserId });
         selectOrder("");
       }}>
         <label className="min-w-[220px] flex-1 text-xs font-medium text-slate-600">PI订单号或客户简称
@@ -195,11 +221,23 @@ export function PiFinanceLedger() {
             className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal text-slate-900 focus:border-blue-500 focus:outline-none" />
         </label>
         <CompactDateRange label="PI确认日期" fromLabel="PI确认开始日期" toLabel="PI确认结束日期"
-          from={confirmedFrom} to={confirmedTo} onFromChange={setConfirmedFrom} onToChange={setConfirmedTo}
+          from={confirmedFrom} to={confirmedTo}
+          onFromChange={(value) => { setConfirmedFrom(value); setDatePreset(""); }}
+          onToChange={(value) => { setConfirmedTo(value); setDatePreset(""); }}
+          presets={BUSINESS_DATE_PRESETS} selectedPreset={datePreset}
+          onPresetChange={(value) => { setDatePreset(value); if (value) {
+            const range = businessDatePreset(value as BusinessDatePreset); setConfirmedFrom(range.from); setConfirmedTo(range.to);
+          } }}
+          onMonthRangeApply={({ from, to }) => { setConfirmedFrom(from); setConfirmedTo(to); setDatePreset(""); }}
           labelPlacement="above" />
+        {salesPeople.length ? <AppSelect aria-label="所属销售员" value={salesUserId} onChange={(event) => setSalesUserId(event.target.value)}
+          className="h-10 min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm" forceSearch>
+          <option value="">全部销售员</option>
+          {salesPeople.map((person) => <option key={person.id} value={person.id}>{person.name || person.id}{person.status === "ACTIVE" ? "" : "（已停用）"}</option>)}
+        </AppSelect> : null}
         <button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
-        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo("");
-          setPage(1); setFilters({ search: "", from: "", to: "" }); selectOrder(""); }}
+        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setSalesUserId("");
+          setPage(1); setFilters({ search: "", from: "", to: "", salesUserId: "" }); selectOrder(""); }}
           className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button>
       </form>
       <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
@@ -218,6 +256,7 @@ export function PiFinanceLedger() {
                 <th className="px-3 py-2">国际物流 CNY</th><th className="px-3 py-2">财务其他费 CNY</th>
                 <th className="px-3 py-2">应计提成参考 CNY</th><th className="px-3 py-2">参考利润率</th>
                 {canViewNetProfit ? <><th className="px-3 py-2">实际采购成本 CNY</th><th className="px-3 py-2">纯利 CNY</th></> : null}
+                <th className="sticky right-0 bg-slate-50 px-3 py-2 text-center">操作</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">{orders.map((order) => <tr key={order.id} className={selectedId === order.id ? "bg-blue-50" : "hover:bg-slate-50"}>
                 <td className="px-3 py-2 text-left"><button type="button" onClick={() => selectOrder(order.id)}
@@ -240,10 +279,13 @@ export function PiFinanceLedger() {
                   ? `${(order.summary.commission_reference_cny / Number(order.total_cny) * 100).toFixed(2)}%` : "待核算"}</td>
                 {canViewNetProfit ? <><td className="px-3 py-2">{amountText(order.summary.actual_purchase_cost_cny)}</td>
                   <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}</td></> : null}
+                <td className={`sticky right-0 px-3 py-2 text-center ${selectedId === order.id ? "bg-blue-50" : "bg-white"}`}>
+                  <button type="button" onClick={() => selectOrder(order.id)} className="whitespace-nowrap font-medium text-blue-700 hover:underline">
+                    {canRecord ? "登记/查看" : "查看"}</button></td>
               </tr>)}</tbody>
             </table>
           </div> : <p className="py-4 text-slate-500">没有符合条件的PI，请调整筛选条件。</p>}
-        {orders.length ? <p className="mt-2 text-xs text-slate-500">费用列按已登记金额汇总；显示 0 不代表费用已核齐。利润待核算时不以 0 代替。点击 PI 订单号查看逐笔流水。</p> : null}
+        {orders.length ? <p className="mt-2 text-xs text-slate-500">点击“{canRecord ? "登记/查看" : "查看"}”进入该 PI 明细。费用显示 0 不代表已核齐；利润缺数据时显示待核算。</p> : null}
         {total > 20 ? <AppPagination page={page} pageSize={20} total={total} itemLabel="张PI"
           pageSizes={[20]} onPage={(next) => { selectOrder(""); setPage(next); }} onPageSize={() => {}} /> : null}
       </div>
@@ -262,7 +304,7 @@ export function PiFinanceLedger() {
     {error ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
     {loading ? <p role="status" className="text-sm text-slate-500">正在加载PI财务明细…</p> : null}
     {detail ? <>
-      <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <section ref={detailSection} className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center gap-3"><h2 className="text-base font-semibold">{piNumber(detail.order)}</h2><span className="text-sm text-slate-500">{detail.order.customer_short_name}</span><PiPaymentStatusBadge payment={detail.payment_status} showRate/></div>
         <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-lg bg-slate-50 p-3">PI销售额<br/><b>{amountText(detail.order.total_cny)}</b></div>
@@ -292,7 +334,7 @@ export function PiFinanceLedger() {
           </div> : null}
         </div>
       </section>
-      {detail.can_record_receipt || detail.can_record_expense ? <section className="rounded-xl border border-slate-200 bg-white p-4">
+      {detail.can_record_receipt || detail.can_record_expense ? <section ref={entrySection} className="scroll-mt-20 rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold">登记财务流水</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm">类型<select value={kind} onChange={(event) => changeKind(event.target.value as Kind)} className="mt-1 block h-9 w-full rounded-lg border px-2">

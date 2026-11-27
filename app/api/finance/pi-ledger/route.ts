@@ -87,12 +87,15 @@ export async function GET(request: NextRequest) {
         other: { count: other.length, examples: sample(other) } });
     }
     if (!orderId) {
-      const { search, from, toExclusive, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
+      const { search, from, toExclusive, salesUserId, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
       let query = admin.from("sales_orders")
         .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,confirmed_at,sales_user_id", { count: "exact" })
         .neq("status", "DRAFT").neq("status", "CANCELLED").order("confirmed_at", { ascending: false })
         .order("id", { ascending: false });
-      if (!hasPermission(account, "finance.ledger.data_all")) query = query.eq("sales_user_id", account.id);
+      if (!hasPermission(account, "finance.ledger.data_all")) {
+        if (salesUserId && salesUserId !== account.id) throw new Error("FORBIDDEN");
+        query = query.eq("sales_user_id", account.id);
+      } else if (salesUserId) query = query.eq("sales_user_id", salesUserId);
       if (search) query = query.or(`warehouse_reference_number.ilike.%${search}%,order_number.ilike.%${search}%,customer_short_name.ilike.%${search}%`);
       if (from) query = query.gte("confirmed_at", `${from}T00:00:00+08:00`);
       if (toExclusive) query = query.lt("confirmed_at", toExclusive);
@@ -125,6 +128,12 @@ export async function GET(request: NextRequest) {
           .in("stock_order_item_id", lineIds.slice(index, index + 50)).order("id").range(offset, offset + 999)));
       }
       const canViewNetProfit = hasPermission(account, "finance.net_profit.view");
+      const canRecordReceipt = hasPermission(account, "finance.receipts.manage");
+      const canRecordExpense = hasPermission(account, "finance.expenses.manage");
+      const salesPeople = hasPermission(account, "finance.ledger.data_all")
+        ? await readAll<{ id: string; name: string; status: string }>((offset) => admin.from("users")
+          .select("id,name,status").in("role", ["ADMIN", "SUPERVISOR", "SALES"])
+          .order("name").order("id").range(offset, offset + 999)) : [];
       const orders = pageOrders.map((order) => {
         const stockId = stockRows.find((stock) => stock.sales_order_id === order.id)?.id;
         const orderLines = lines.filter((line) => line.stock_order_id === stockId);
@@ -151,7 +160,8 @@ export async function GET(request: NextRequest) {
             shipping_cny: Number(expense.shipping_expenses_cny), other_cny: Number(expense.procurement_expenses_cny) } : null };
       });
       return NextResponse.json({ orders, total: count || 0, page, page_size: pageSize,
-        can_view_net_profit: canViewNetProfit });
+        can_view_net_profit: canViewNetProfit, can_record_receipt: canRecordReceipt,
+        can_record_expense: canRecordExpense, sales_people: salesPeople });
     }
     const { data: order, error: orderError } = await admin.from("sales_orders")
       .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,status,pi_revision,confirmed_at,sales_user_id")
