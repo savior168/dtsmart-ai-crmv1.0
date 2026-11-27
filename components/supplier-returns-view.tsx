@@ -207,8 +207,8 @@ export function SupplierReturnsView({ canManage, canCredit }: { canManage: boole
   }
 
   return <main className="mx-auto max-w-7xl space-y-4 p-5 text-sm text-slate-800">
-    <div><h1 className="text-xl font-semibold text-slate-950">供应商退货</h1>
-      <p className="mt-1 text-slate-500">仓库登记实际退货并查看本人提交记录；财务在退货记录中核对扣款、处理争议或审批冲正。</p></div>
+    <div><h1 className="text-xl font-semibold text-slate-950">{canManage ? "退货登记" : canCredit ? "退货核对" : "退货记录"}</h1>
+      <p className="mt-1 text-slate-500">{canManage ? "登记实际退货，查看已提交记录。" : canCredit ? "核对退货扣款、处理争议及审批冲正。" : "查看退货记录。"}</p></div>
     <div role="tablist" aria-label="供应商退货功能" className="flex gap-2 border-b">
       {canManage ? <button type="button" role="tab" aria-selected={activeTab === "register"}
         id="supplier-return-register-tab" aria-controls="supplier-return-register-panel" tabIndex={activeTab === "register" ? 0 : -1}
