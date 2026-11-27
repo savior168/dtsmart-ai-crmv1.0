@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { summarizePiFinance } from "../lib/finance/pi-finance.ts";
+import { piFinanceMonth, summarizePiFinance } from "../lib/finance/pi-finance.ts";
 import { piCostReviewHash } from "../lib/finance/pi-cost-review-hash.ts";
 import { evaluatePermission } from "../lib/auth/permissions.ts";
 
@@ -18,17 +18,21 @@ const finance = (overrides = {}) => summarizePiFinance({
     { entry_kind: "INTERNATIONAL_LOGISTICS", direction: 1, amount_cny: 160, applied_order_amount: null },
     { entry_kind: "OTHER_COST", direction: 1, amount_cny: 20, applied_order_amount: null },
   ],
-  allShipped: true, ...overrides,
+  allShipped: true, costsReviewed: true, ...overrides,
 });
 
 const complete = finance();
+assert.equal(piFinanceMonth("2026-11-30T15:59:59Z"), "2026-11");
+assert.equal(piFinanceMonth("2026-11-30T16:00:00Z"), "2026-12");
 assert.equal(complete.received_order_currency, 1000);
 assert.equal(complete.received_cny, 970);
 assert.equal(complete.outstanding_order_currency, 0);
 assert.equal(complete.latest_cost_cny, 630);
 assert.equal(complete.actual_purchase_cost_cny, 580);
 assert.equal(complete.warehouse_expenses_cny, 100);
-assert.equal(complete.commission_reference_cny, 90);
+assert.equal(complete.gross_profit_cny, 60);
+assert.equal(complete.commission_reference_cny, 60);
+assert.equal(complete.profit_rate_pct, 60 / 970 * 100);
 assert.equal(complete.net_profit_cny, 140);
 
 const reversed = finance({ entries: [
@@ -43,6 +47,8 @@ assert.equal(reversed.finance_other_cny, 0);
 assert.equal(reversed.outstanding_order_currency, 1000);
 
 assert.equal(finance({ allShipped: false }).commission_reference_cny, null);
+assert.equal(finance({ costsReviewed: false }).gross_profit_cny, null);
+assert.equal(finance({ entries: [{ entry_kind: "RECEIPT", direction: 1, amount_cny: 900, applied_order_amount: 900 }] }).gross_profit_cny, null);
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 40,
   purchase_unit_price_cny: 11.5, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
@@ -52,7 +58,8 @@ assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
   purchase_unit_price_cny: 11.501, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
 assert.equal(finance({ warehouseExpenses: { packaging_cny: -1, shipping_cny: 0, other_cny: 0 } }).net_profit_cny, null);
-assert.equal(finance({ orderTotalCny: null }).commission_reference_cny, null);
+assert.equal(finance({ orderTotalCny: null }).commission_reference_cny, 60);
+assert.equal(finance({ orderTotalCny: null }).net_profit_cny, null);
 
 const reviewA = piCostReviewHash({ order: { id: "PI", total: 100 }, entries: [{ id: "a", amount: 10 }, { id: "b", amount: 20 }] });
 assert.equal(reviewA, piCostReviewHash({ entries: [{ amount: 20, id: "b" }, { amount: 10, id: "a" }], order: { total: 100, id: "PI" } }));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { assessPiPayment } from "../lib/finance/pi-payment-status.ts";
 
-const order = { id: "pi", currency: "USD", total_amount: 100, payment_shipment_control_required: true };
+const order = { id: "pi", currency: "USD", total_amount: 100, created_at: "2026-12-01T00:00:00+08:00", payment_shipment_control_required: true };
 const receipt = (value, direction = 1) => ({ sales_order_id: "pi", currency: "USD",
   direction, applied_order_amount: value });
 assert.deepEqual(assessPiPayment(order, []), { state: "UNRECORDED", currency: "USD", received: 0, due: 100, rate: 0 });
@@ -15,6 +15,8 @@ assert.equal(assessPiPayment({ ...order, total_amount: 125 }, [receipt(100)]).st
 assert.equal(assessPiPayment(order, [{ ...receipt(100), currency: "CNY" }]).state, "INVALID");
 assert.equal(assessPiPayment({ ...order, payment_shipment_control_required: false }, []).state, "LEGACY");
 assert.equal(assessPiPayment({ ...order, payment_shipment_control_required: false }, [receipt(35)]).state, "LEGACY");
+assert.equal(assessPiPayment({ ...order, created_at: "2026-11-30T23:59:59+08:00" }, []).state, "LEGACY");
+assert.equal(assessPiPayment({ ...order, created_at: "2026-12-01T00:00:00+08:00" }, []).state, "UNRECORDED");
 assert.equal(assessPiPayment(order, [receipt(35)], false).state, "PARTIAL_BLOCKED");
 assert.equal(assessPiPayment(order, [receipt(100)], false).state, "PAID");
 const migration = readFileSync(new URL("../supabase/migrations/20261127025134_pi_finance_ledger.sql", import.meta.url), "utf8");
@@ -23,6 +25,8 @@ assert.match(migration, /alter column payment_shipment_control_required set defa
 assert.match(migration, /pi_payment_shipment_control_immutable before insert or update/);
 assert.match(migration, /新建PI必须启用回款出货规则/);
 assert.match(migration, /if pi\.payment_shipment_control_required then/);
+const cutoffMigration = readFileSync(new URL("../supabase/migrations/20261127081000_pi_payment_handoff_december_cutoff.sql", import.meta.url), "utf8");
+assert.match(cutoffMigration, /pi\.created_at >= timestamptz ''2026-12-01 00:00:00\+08''/);
 assert.match(migration, /partial_allowed is distinct from true/);
 assert.match(migration, /actor\.role<>'ADMIN'/);
 assert.match(migration, /pi_shipment_policy enable row level security/);
@@ -43,6 +47,11 @@ for (const view of ["orders-view", "stock-orders-view", "order-detail-view", "st
 for (const view of ["stock-orders-view", "stock-order-detail-view"]) {
   assert.doesNotMatch(readFileSync(new URL(`../components/${view}.tsx`, import.meta.url), "utf8"), /PiPaymentStatusBadge[^>]*showRate/);
 }
+const paymentBadge = readFileSync(new URL("../components/pi-payment-status.tsx", import.meta.url), "utf8");
+assert.match(paymentBadge, /LEGACY: "历史单"/);
+assert.match(paymentBadge, /UNRECORDED: "未登记", ZERO: "未到账"/);
+assert.match(paymentBadge, /payment\.state === "PARTIAL" \|\| payment\.state === "PARTIAL_BLOCKED"/);
+assert.doesNotMatch(paymentBadge, />到账 \{payment\.rate\.toFixed/);
 for (const route of ["stock-orders/route.ts", "stock-orders/[id]/route.ts"]) {
   const source = readFileSync(new URL(`../app/api/${route}`, import.meta.url), "utf8");
   assert.match(source, /loadPiPaymentStatusesForIds/);
