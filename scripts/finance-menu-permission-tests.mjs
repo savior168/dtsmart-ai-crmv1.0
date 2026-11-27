@@ -52,6 +52,12 @@ assert.match(ledgerView, /id="pi-finance-drawer-title"[\s\S]*?\{detail \? piNumb
 assert.match(ledgerApi, /actual_purchase_cost_cny: canViewNetProfit \? summary\.actual_purchase_cost_cny : null/);
 assert.match(ledgerApi, /net_profit_cny: canViewNetProfit \? summary\.net_profit_cny : null/);
 assert.match(ledgerView, /detail\.can_view_net_profit \? <>[\s\S]*?实际采购成本[\s\S]*?纯利暂估/);
-for (const column of ["订单号", "下单月份", "订单记录日期", "销售人员", "客户名称", "PI总金额", "已收款", "未收款", "销售成本 CNY", "包装费 CNY",
-  "国际物流费 CNY", "其他费用 CNY", "报销费用 CNY", "毛利润 CNY", "利润率", "应计提成金额 CNY", "结算月份"]) assert.ok(ledgerView.includes(column), column);
+const ledgerHead = ledgerView.match(/<table className="min-w-\[1900px\][\s\S]*?<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1];
+assert.ok(ledgerHead, "ledger table header");
+assert.deepEqual([...ledgerHead.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]), [
+  "订单号", "下单月份", "订单记录日期", "销售人员", "客户名称", "PI总金额", "已收款", "未收款", "销售成本 CNY", "包装费 CNY",
+  "国际物流费 CNY", "其他费用 CNY", "报销费用 CNY", "毛利润 CNY", "利润率", "应计提成金额 CNY", "结算月份", "操作",
+]);
+assert.match(ledgerView, /title=\{order\.warehouse_costs \? \[/);
+assert.match(ledgerApi, /SET_SETTLEMENT_MONTH[\s\S]*finance\.expenses\.manage/);
 console.log("Finance return-menu permission boundary passed");
