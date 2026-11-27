@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { evaluatePermission } from "../lib/auth/permissions.ts";
+import { evaluatePermission, PERMISSION_CATALOG } from "../lib/auth/permissions.ts";
 
 const shell = readFileSync(new URL("../components/app-shell.tsx", import.meta.url), "utf8");
 const page = readFileSync(new URL("../app/finance/supplier-returns/page.tsx", import.meta.url), "utf8");
@@ -24,6 +24,11 @@ assert.equal(evaluatePermission(finance, "suppliers.returns.credit"), true);
 assert.equal(evaluatePermission(viewOnly, "suppliers.returns.view"), true);
 assert.equal(evaluatePermission({ role: "WAREHOUSE", permissions: ["suppliers.returns.credit"] }, "suppliers.returns.credit"), false);
 const admin = { role: "ADMIN", permissions: [] };
+for (const code of ["finance.ledger.view", "finance.ledger.data_all", "finance.receipts.manage",
+  "finance.expenses.manage", "finance.net_profit.view"]) {
+  assert.ok(PERMISSION_CATALOG.some((item) => item.code === code), `授权目录缺少 ${code}`);
+  assert.equal(evaluatePermission(admin, code), true);
+}
 assert.equal(evaluatePermission(admin, "finance.ledger.view"), true);
 assert.equal(evaluatePermission(admin, "finance.receipts.manage"), true);
 assert.equal(evaluatePermission(admin, "finance.expenses.manage"), true);
