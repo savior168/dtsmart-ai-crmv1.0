@@ -3,6 +3,7 @@ import { authErrorStatus, hasPermission, requirePermission } from "@/lib/auth/cu
 import { piFinanceMonth, summarizePiFinance, type PiCostSource, type PiFinanceEntry } from "@/lib/finance/pi-finance";
 import { loadPiCostReviewHash } from "@/lib/finance/pi-cost-review";
 import { parsePiLedgerSearch } from "@/lib/finance/pi-ledger-search";
+import { piRegistrationStatus } from "@/lib/finance/pi-registration-status";
 import { assessPiPayment } from "@/lib/finance/pi-payment-status";
 import { sqlErrorMessage } from "@/lib/sales-flow";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -56,53 +57,24 @@ export async function GET(request: NextRequest) {
     const admin = createAdminClient();
     const orderId = request.nextUrl.searchParams.get("order_id") || "";
     if (orderId && !uuid.test(orderId)) throw new Error("PI编号无效");
-    if (request.nextUrl.searchParams.get("overview") === "legacy") {
-      const orders = await readAll<{ id: string; order_number: string; warehouse_reference_number: string | null; currency: string }>((offset) => {
-        let query = admin.from("sales_orders").select("id,order_number,warehouse_reference_number,currency")
-          .lt("created_at", "2026-12-01T00:00:00+08:00")
-          .neq("status", "DRAFT").neq("status", "CANCELLED")
-          .order("id").range(offset, offset + 999);
-        if (!hasPermission(account, "finance.ledger.data_all")) query = query.eq("sales_user_id", account.id);
-        return query;
-      });
-      const recorded = new Map<string, Map<string, number>>();
-      for (let start = 0; start < orders.length; start += 40) {
-        const ids = orders.slice(start, start + 40).map((order) => order.id);
-        const entries = await readAll<{ sales_order_id: string; entry_kind: string; direction: number }>((offset) => admin
-          .from("pi_finance_entries").select("sales_order_id,entry_kind,direction")
-          .in("sales_order_id", ids).order("id").range(offset, offset + 999));
-        for (const entry of entries) {
-          if (!recorded.has(entry.sales_order_id)) recorded.set(entry.sales_order_id, new Map());
-          const kinds = recorded.get(entry.sales_order_id)!;
-          kinds.set(entry.entry_kind, (kinds.get(entry.entry_kind) || 0) + Number(entry.direction));
-        }
-      }
-      const missing = (kind: string) => orders.filter((order) => (recorded.get(order.id)?.get(kind) || 0) <= 0);
-      const sample = (items: typeof orders) => items.slice(0, 10);
-      const receipts = missing("RECEIPT");
-      const logistics = missing("INTERNATIONAL_LOGISTICS");
-      const other = missing("OTHER_COST");
-      return NextResponse.json({ historical_count: orders.length,
-        receipt: { count: receipts.length, examples: sample(receipts) },
-        logistics: { count: logistics.length, examples: sample(logistics) },
-        other: { count: other.length, examples: sample(other) } });
-    }
     if (!orderId) {
-      const { search, from, toExclusive, salesUserId, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
+      const { search, from, toExclusive, salesUserId, registrationStatus, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
       let query = admin.from("sales_orders")
-        .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id", { count: "exact" })
+        .select("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id", { count: "exact" })
         .neq("status", "DRAFT").neq("status", "CANCELLED").order("confirmed_at", { ascending: false })
         .order("id", { ascending: false });
       if (!hasPermission(account, "finance.ledger.data_all")) {
         if (salesUserId && salesUserId !== account.id) throw new Error("FORBIDDEN");
         query = query.eq("sales_user_id", account.id);
       } else if (salesUserId) query = query.eq("sales_user_id", salesUserId);
-      if (search) query = query.or(`warehouse_reference_number.ilike.%${search}%,order_number.ilike.%${search}%,customer_short_name.ilike.%${search}%`);
+      if (search) query = query.or(`warehouse_reference_number.ilike.%${search}%,order_number.ilike.%${search}%,customer_name_snapshot.ilike.%${search}%,customer_short_name.ilike.%${search}%`);
       if (from) query = query.gte("confirmed_at", `${from}T00:00:00+08:00`);
       if (toExclusive) query = query.lt("confirmed_at", toExclusive);
-      const { data, count, error } = await query.range((page - 1) * pageSize, page * pageSize - 1);
-      if (error) throw error;
-      const pageOrders = data || [];
+      const result = registrationStatus
+        ? { data: await readAll((offset) => query.range(offset, offset + 999)), count: null, error: null }
+        : await query.range((page - 1) * pageSize, page * pageSize - 1);
+      if (result.error) throw result.error;
+      const pageOrders = result.data || [];
       const orderIds = pageOrders.map((order) => order.id);
       const salesUserIds = [...new Set(pageOrders.map((order) => order.sales_user_id).filter((id): id is string => Boolean(id)))];
       const salesUsers = salesUserIds.length ? await readAll<{ id: string; name: string }>((offset) => admin
@@ -174,17 +146,23 @@ export async function GET(request: NextRequest) {
           allShipped: Boolean(orderLines.length && orderLines.every((line) => Number(line.shipped_quantity) >= Number(line.quantity))),
         };
         let summary = summarizePiFinance(financeInput);
-        if (summary.calculation_ready && summary.outstanding_order_currency <= 0 && summary.received_cny > 0
-          && latestReview.has(order.id)) {
+        let costReviewed = false;
+        if (latestReview.has(order.id)) {
           const currentHash = await loadPiCostReviewHash(admin, order.id);
-          if (currentHash === latestReview.get(order.id)) summary = summarizePiFinance({ ...financeInput, costsReviewed: true });
+          if (currentHash === latestReview.get(order.id)) {
+            costReviewed = true;
+            summary = summarizePiFinance({ ...financeInput, costsReviewed: true });
+          }
         }
         const stockExpenseItems = expenseItems.filter((item) => item.stock_order_id === stockId && item.expense_type === "OTHER")
           .map((item) => ({ type: item.expense_type, name: latestCorrection.get(item.id)?.expense_item || item.expense_item,
             amount_cny: Number(latestCorrection.get(item.id)?.revised_cny ?? item.amount_cny) }))
           .filter((item) => item.amount_cny > 0);
         const settlement = settlements.find((item) => item.sales_order_id === order.id);
+        const effectiveStatus = piRegistrationStatus(financeInput.entries, costReviewed);
         return { ...order, sales_user_name: salesUsers.find((user) => user.id === order.sales_user_id)?.name || null,
+          registration_status: effectiveStatus,
+          cost_reviewed: costReviewed,
           settlement_month: settlement?.settlement_month?.slice(0, 7) || piFinanceMonth(order.confirmed_at || order.created_at),
           settlement_updated_at: settlement?.updated_at || null,
           summary: { ...summary,
@@ -194,12 +172,14 @@ export async function GET(request: NextRequest) {
             shipping_cny: Number(expense.shipping_expenses_cny), other_cny: Number(expense.procurement_expenses_cny),
             items: stockExpenseItems } : null };
       }));
-      return NextResponse.json({ orders, total: count || 0, page, page_size: pageSize,
+      const filteredOrders = registrationStatus ? orders.filter((order) => order.registration_status === registrationStatus) : orders;
+      return NextResponse.json({ orders: registrationStatus ? filteredOrders.slice((page - 1) * pageSize, page * pageSize) : filteredOrders,
+        total: registrationStatus ? filteredOrders.length : result.count || 0, page, page_size: pageSize,
         can_view_net_profit: canViewNetProfit, can_record_receipt: canRecordReceipt,
         can_record_expense: canRecordExpense, sales_people: salesPeople });
     }
     const { data: order, error: orderError } = await admin.from("sales_orders")
-      .select("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,status,pi_revision,confirmed_at,created_at,sales_user_id")
+      .select("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,status,pi_revision,confirmed_at,created_at,sales_user_id")
       .eq("id", orderId).maybeSingle();
     if (orderError) throw orderError;
     if (!order) return NextResponse.json({ error: "PI不存在" }, { status: 404 });
@@ -408,6 +388,15 @@ export async function POST(request: NextRequest) {
     if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
     if (kind === "RECEIPT" && (currency !== order.currency || applied !== amount)) {
       throw new Error(`客户回款须按PI币种 ${order.currency} 登记，抵扣金额须与本次回款原币金额一致`);
+    }
+    if (kind === "RECEIPT" && order.currency === "CNY" && amountCny !== amount) {
+      throw new Error("人民币PI的实际到账人民币金额须与本次回款金额一致");
+    }
+    if (kind === "RECEIPT" && order.currency !== "CNY" && note.length < 2) {
+      throw new Error("外币回款请在说明中注明人民币折算汇率或实际结汇金额的依据");
+    }
+    if (kind !== "RECEIPT" && (currency !== "CNY" || amountCny !== amount)) {
+      throw new Error("国际物流费和报销费用须按人民币金额登记");
     }
     const paymentAccountId = kind === "RECEIPT" && body.payment_account_id ? String(body.payment_account_id) : null;
     if (paymentAccountId && !uuid.test(paymentAccountId)) throw new Error("收款账户无效");

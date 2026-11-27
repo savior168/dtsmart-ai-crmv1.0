@@ -46,7 +46,9 @@ assert.match(ledgerApi, /canRecordReceipt \? await admin\.from\("pi_payment_acco
 assert.match(ledgerApi, /\.eq\("active", true\)\.eq\("currency", order\.currency\)/);
 assert.match(ledgerApi, /\.eq\("active", true\)\.eq\("currency", currency\)\.maybeSingle\(\)/);
 assert.match(ledgerApi, /warehouse_reference_number\.ilike\.%(?:\$\{search\})%/);
-assert.match(ledgerApi, /\.select\("id,order_number,warehouse_reference_number,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id"/);
+assert.match(ledgerApi, /\.select\("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id"/);
+assert.match(ledgerApi, /customer_name_snapshot\.ilike\.%(?:\$\{search\})%/);
+assert.match(ledgerView, /order\.customer_name_snapshot\?\.trim\(\) \|\| order\.customer_short_name/);
 assert.match(ledgerView, /const piNumber = \(order: OrderBase\) => order\.warehouse_reference_number\?\.trim\(\) \|\| order\.order_number/);
 assert.match(ledgerView, /id="pi-finance-drawer-title"[\s\S]*?\{detail \? piNumber\(detail\.order\)/);
 assert.match(ledgerApi, /actual_purchase_cost_cny: canViewNetProfit \? summary\.actual_purchase_cost_cny : null/);
@@ -55,9 +57,14 @@ assert.match(ledgerView, /detail\.can_view_net_profit \? <>[\s\S]*?实际采购�
 const ledgerHead = ledgerView.match(/<table className="min-w-\[1900px\][\s\S]*?<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1];
 assert.ok(ledgerHead, "ledger table header");
 assert.deepEqual([...ledgerHead.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]), [
-  "订单号", "下单月份", "订单记录日期", "销售人员", "客户名称", "PI总金额", "已收款", "未收款", "销售成本 CNY", "包装费 CNY",
-  "国际物流费 CNY", "其他费用 CNY", "报销费用 CNY", "毛利润 CNY", "利润率", "应计提成金额 CNY", "结算月份", "操作",
+  "订单号", "下单月份", "订单记录日期", "销售人员", "客户名称", "PI销售额（PI币种）", "PI销售额 CNY",
+  "实收（PI币种）", "实收 CNY", "待收（PI币种）", "销售成本 CNY", "包装费 CNY",
+  "仓库其他费 CNY", "国际物流费 CNY", "报销费用 CNY", "应计提成参考 CNY", "参考利润率",
+  "实际采购成本 CNY", "纯利 CNY", "结算月份", "操作",
 ]);
 assert.match(ledgerView, /title=\{order\.warehouse_costs \? \[/);
+assert.match(ledgerView, /aria-label="登记核对状态"/);
+assert.doesNotMatch(ledgerView, /历史PI待登记统计/);
+assert.match(ledgerView, /whitespace-nowrap bg-slate-50 text-slate-600/);
 assert.match(ledgerApi, /SET_SETTLEMENT_MONTH[\s\S]*finance\.expenses\.manage/);
 console.log("Finance return-menu permission boundary passed");

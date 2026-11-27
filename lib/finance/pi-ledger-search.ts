@@ -18,6 +18,10 @@ export function parsePiLedgerSearch(params: URLSearchParams) {
   const to = params.get("to") || "";
   const rawPage = params.get("page") || "1";
   const rawSalesUserId = params.get("sales_user_id") || "";
+  const registrationStatus = params.get("registration_status") || "";
+  if (registrationStatus && !["UNREGISTERED", "PENDING_REVIEW", "REVIEWED"].includes(registrationStatus)) {
+    throw new Error("登记核对状态无效");
+  }
   if (rawSalesUserId && rawSalesUserId !== "all"
     && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawSalesUserId)) {
     throw new Error("销售员筛选无效");
@@ -28,7 +32,7 @@ export function parsePiLedgerSearch(params: URLSearchParams) {
     throw new Error("筛选日期或页码无效");
   }
   return {
-    search, from, to, salesUserId: rawSalesUserId === "all" ? "" : rawSalesUserId,
+    search, from, to, salesUserId: rawSalesUserId === "all" ? "" : rawSalesUserId, registrationStatus,
     page: Number(rawPage), pageSize: 20,
     toExclusive: to ? new Date(Date.parse(`${to}T00:00:00+08:00`) + 86400000).toISOString() : "",
   };
