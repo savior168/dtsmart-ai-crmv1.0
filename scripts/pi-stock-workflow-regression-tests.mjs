@@ -461,6 +461,8 @@ const orderFixture = {
 const itemFixture = { line_number: 1, item_name: "Part", brand: "MAC", model: "A1", quality: "ORG", description: "Black", quantity: 1,
   unit_price_cny: 100, unit_price: 20000, estimated_unit_cost_cny: 31, internal_note: "PRIVATE-WAREHOUSE", warehouse_supplier_code: "PRIVATE-SUPPLIER" };
 const workbook = buildDirectPiWorkbook(orderFixture, [itemFixture]);
+const revisedWorkbook = XLSX.read(buildDirectPiWorkbook({ ...orderFixture, pi_revision: 4 }, [itemFixture]), { type: "array" });
+assert.equal(revisedWorkbook.Sheets.PI.A1.v, "PI Revision 4", "已确认 PI 的客户文件须显示版本号");
 const piWithAttachments = XLSX.read(buildDirectPiWorkbook(orderFixture, [itemFixture], [
   { id: "attachment-whole", filename: "whole-order.png", lineNumber: null, url: "https://dtsmart.example/api/attachments/attachment-whole?preview=1" },
   { id: "attachment-line", filename: "item-1.png", lineNumber: 1, url: "https://dtsmart.example/api/attachments/attachment-line?preview=1" },

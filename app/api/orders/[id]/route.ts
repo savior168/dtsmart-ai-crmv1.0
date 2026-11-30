@@ -119,6 +119,13 @@ export async function GET(
         .order("created_at", { ascending: false }).limit(20)
       : null;
     if (priceCorrections?.error) throw priceCorrections.error;
+    const feeAdjustments = order.data.confirmation_method === "DIRECT_PI"
+      ? await createAdminClient().from("audit_logs")
+        .select("id,user_id,created_at,content").eq("target_type", "sales_order")
+        .eq("target_id", id).eq("action", "PI_CUSTOMER_FEES_ADJUSTED")
+        .order("created_at", { ascending: false }).limit(20)
+      : null;
+    if (feeAdjustments?.error) throw feeAdjustments.error;
     const warehouseCostChanges = stock.data && order.data.confirmation_method === "DIRECT_PI"
       ? await createAdminClient().from("audit_logs")
         .select("id,user_id,created_at,content").eq("target_type", "stock_order")
@@ -126,7 +133,8 @@ export async function GET(
         .order("created_at", { ascending: false }).limit(20)
       : null;
     if (warehouseCostChanges?.error) throw warehouseCostChanges.error;
-    const priceCorrectionUserIds = [...new Set((priceCorrections?.data || []).map((entry) => entry.user_id).filter(Boolean))];
+    const priceCorrectionUserIds = [...new Set([...(priceCorrections?.data || []), ...(feeAdjustments?.data || [])]
+      .map((entry) => entry.user_id).filter(Boolean))];
     const priceCorrectionUsers = priceCorrectionUserIds.length
       ? await createAdminClient().from("users").select("id,name,email").in("id", priceCorrectionUserIds)
       : { data: [], error: null };
@@ -159,6 +167,7 @@ export async function GET(
       })),
       amendments,
       price_corrections: (priceCorrections?.data || []).map((entry) => ({ ...entry, actor_name: priceCorrectionActorNames.get(entry.user_id) || "已停用用户" })),
+      fee_adjustments: (feeAdjustments?.data || []).map((entry) => ({ ...entry, actor_name: priceCorrectionActorNames.get(entry.user_id) || "已停用用户" })),
       warehouse_cost_changes: (warehouseCostChanges?.data || []).map((entry) => ({ ...entry, actor_name: warehouseCostActorNames.get(entry.user_id) || "已离职用户" })),
       requirement_attachments: resolvePiRequirementAttachments(requirementAttachments?.data || [], items.data || []),
       applied_amendment_count: appliedCountResult?.count || 0,
@@ -171,6 +180,10 @@ export async function GET(
         && order.data.confirmation_method === "DIRECT_PI" && Boolean(stock.data)
         && !["DRAFT", "CANCELLED"].includes(order.data.status)
         && !["DRAFT", "CANCELLED"].includes(stock.data?.status || "")
+        && !amendments.some((item) => item.status === "PENDING"),
+      can_adjust_fees: (writable || account.role === "ADMIN") && hasPermission(account, "orders.edit")
+        && order.data.confirmation_method === "DIRECT_PI"
+        && !["DRAFT", "CANCELLED"].includes(order.data.status)
         && !amendments.some((item) => item.status === "PENDING"),
       stocking_requirements: quote.data?.stocking_requirements || "",
       can_edit_draft: writable && hasPermission(account, "orders.edit") && order.data.confirmation_method === "DIRECT_PI" && order.data.status === "DRAFT",

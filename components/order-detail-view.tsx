@@ -51,6 +51,7 @@ type Payload = {
     other_charge_amount: number | null;
     discount_amount: number | null;
     paypal_fee_amount: number | null;
+    paypal_fee_percent: number | null;
     total_amount: number;
     fx_rate_cny_to_payment: number | null;
     subtotal_cny: number | null;
@@ -108,12 +109,18 @@ type Payload = {
     line_number?: number; previous_sale_cny?: number; revised_sale_cny?: number;
     previous_cost_cny?: number; revised_cost_cny?: number; reason?: string;
   } }>;
+  fee_adjustments?: Array<{ id: string; actor_name?: string; created_at: string; content: {
+    previous?: { shipping?: number; other?: number; discount?: number; paypal_rate?: number; total?: number };
+    revised?: { shipping?: number; other?: number; discount?: number; paypal_rate?: number; total?: number };
+    reason?: string; revision?: number; currency?: string;
+  } }>;
   warehouse_cost_changes?: Array<{ id: string; actor_name?: string; created_at: string; content: { line_number?: number; before_cny?: number; after_cny?: number; reason?: string } }>;
   requirement_attachments: PiRequirementAttachment[];
   stocking_requirements: string;
   applied_amendment_count: number;
   can_request_amendment: boolean;
   can_correct_price: boolean;
+  can_adjust_fees: boolean;
   can_edit_draft: boolean;
   can_delete_draft: boolean;
   can_submit: boolean;
@@ -218,6 +225,9 @@ export function OrderDetailView({ id }: { id: string }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [priceCorrection, setPriceCorrection] = useState<{ itemId: string; lineNumber: number;
     expectedSale: number; expectedCost: number; revisedSale: string; revisedCost: string; reason: string } | null>(null);
+  const [feeAdjustment, setFeeAdjustment] = useState<{
+    shipping: string; other: string; discount: string; paypalRate: string; reason: string;
+  } | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     const r = await fetch(`/api/orders/${id}`, { cache: "no-store" });
@@ -291,6 +301,32 @@ export function OrderDetailView({ id }: { id: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "价格更正失败"); }
     finally { setBusy(false); }
   }
+  async function submitFeeAdjustment() {
+    if (!feeAdjustment || !data) return;
+    const shipping = Number(feeAdjustment.shipping);
+    const other = Number(feeAdjustment.other);
+    const discount = Number(feeAdjustment.discount);
+    const paypalRate = Number(feeAdjustment.paypalRate);
+    if ([shipping, other, discount, paypalRate].some((value) => !Number.isFinite(value) || value < 0)
+      || paypalRate > 100 || feeAdjustment.reason.trim().length < 2) {
+      setError("请核对费用、手续费率和调整原因"); return;
+    }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/orders/${id}/fee-adjustment`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expected_revision: data.order.pi_revision,
+          shipping_amount: shipping, other_amount: other, discount_amount: discount,
+          paypal_rate: paypalRate, reason: feeAdjustment.reason.trim() }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "费用调整失败");
+      notifyPiDataUpdated();
+      setFeeAdjustment(null);
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "费用调整失败"); }
+    finally { setBusy(false); }
+  }
   if (loading && !data)
     return (
       <main className="grid min-h-[70vh] place-items-center">
@@ -355,7 +391,7 @@ export function OrderDetailView({ id }: { id: string }) {
           <header className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
             <div>
               <h1 className="text-xl font-bold">{directPi ? `订单编号：${o.warehouse_reference_number || "未填写"}` : `历史销售订单 ${o.order_number}`}</h1>
-              <p className="mt-1 text-sm text-slate-500">{directPi ? <>PI订单：{o.order_number} · 销售员：{o.owner?.name || o.owner?.email || "—"} · 制单人：{o.preparer?.name || o.preparer?.email || o.owner?.name || "—"} · 创建时间：{new Date(o.created_at).toLocaleString("zh-CN")}</> : <>报价编号：{o.quote_number} · 销售员：{o.owner?.name || o.owner?.email || "—"}</>}</p>
+              <p className="mt-1 text-sm text-slate-500">{directPi ? <>PI订单：{o.order_number} · 版本 {o.pi_revision} · 销售员：{o.owner?.name || o.owner?.email || "—"} · 制单人：{o.preparer?.name || o.preparer?.email || o.owner?.name || "—"} · 创建时间：{new Date(o.created_at).toLocaleString("zh-CN")}</> : <>报价编号：{o.quote_number} · 销售员：{o.owner?.name || o.owner?.email || "—"}</>}</p>
             </div>
             <AppStatusBadge status={o.status} tone={directPi && data.stock_order && o.status !== "DRAFT" ? stockProgressTone(data.stock_order.progress) : undefined}>{directPi && data.stock_order && o.status !== "DRAFT" ? stockProgressLabel(data.stock_order.progress) : directPi ? piOrderStatusLabel(o.status) : SALES_ORDER_STATUS_LABELS[o.status]}</AppStatusBadge>
           </header>
@@ -371,6 +407,15 @@ export function OrderDetailView({ id }: { id: string }) {
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-xs text-slate-500">产品 {activeProductQuantity} 件 · CNY</p><p className="mt-1 font-semibold tabular-nums">销售额 CNY {productSalesCny.toFixed(2)} · {costIsProvisional ? "暂估" : "核实"}成本 CNY {productCostCny.toFixed(2)}</p><p className="mt-1 text-xs text-slate-600"><span className={productProfitCny < 0 ? "text-rose-700" : "text-emerald-700"}>毛利 CNY {productProfitCny.toFixed(2)}</span> · 毛利率 {productSalesCny > 0 ? (productProfitCny / productSalesCny * 100).toFixed(2) : "0.00"}%</p><p className="mt-1 text-xs text-slate-500">{costIsProvisional ? "未核实行暂沿用销售参考成本" : "按仓库核实成本计算"}，不含整单费用</p></div>
             </div>
             <PiInfoCards order={o} />
+            {data.can_adjust_fees ? <div className="flex items-center justify-between gap-3 border-t px-5 py-2 text-sm">
+              <span className="text-slate-500">客户应付费用补录与更正；仓库交货记录保持不变。</span>
+              <button type="button" onClick={() => { setError(""); setFeeAdjustment({
+                shipping: Number(o.shipping_cost || 0).toFixed(2),
+                other: Number(o.other_charge_amount || 0).toFixed(2),
+                discount: Number(o.discount_amount || 0).toFixed(2),
+                paypalRate: String(o.paypal_fee_percent || 0), reason: "",
+              }); }} className="shrink-0 rounded-lg border border-blue-200 px-3 py-1.5 font-medium text-blue-700 hover:bg-blue-50">调整 PI 费用</button>
+            </div> : null}
             <div className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-sm"><b>发货状态</b><PiPaymentStatusBadge payment={data.payment_status} inactive={["DRAFT","CANCELLED"].includes(o.status)} showRate/><span className="text-xs text-slate-500">按净到账及本批货值核验；仍须完成理货。</span></div>
             {data.stock_order && o.status !== "DRAFT" ? <div className="border-t px-5 py-3 text-sm"><div className="flex flex-wrap items-center gap-x-5 gap-y-1"><b>整单进度</b><span>订购 {data.stock_order.progress.ordered_units} 件</span><span>回货 {data.stock_order.progress.received_units} 件</span><span>理货 {data.stock_order.progress.prepared_units} 件</span><span>交货代 {data.stock_order.progress.shipped_units} 件</span></div></div> : null}
           </> : <div className="grid gap-4 p-5 md:grid-cols-5">{[["客户名称", o.customer?.contact_name?.trim() || "未填写"], ["公司名称", o.customer_short_name], ["目的国家", o.destination_country || "-"], ["确认渠道", o.confirmation_method || "-"], ["确认时间", o.confirmed_at ? new Date(o.confirmed_at).toLocaleString("zh-CN") : "尚未提交仓库"]].map(([k, v]) => <div key={k} className="rounded-lg bg-slate-50 p-4"><small className="text-slate-500">{k}</small><p className="mt-2 font-medium">{k === "目的国家" ? <CountryLabel value={o.destination_country}/> : v}</p></div>)}</div>}
@@ -454,6 +499,7 @@ export function OrderDetailView({ id }: { id: string }) {
           </div>
           {directPi ? <div className="border-b p-5 text-sm"><b>订单变更说明</b><p className="mt-2 whitespace-pre-wrap text-slate-700">{o.confirmation_note ? numberedPiChangeNote(o.confirmation_note) : "暂无变更"}</p></div> : null}
           {directPi && data.price_corrections?.length ? <details className="border-b px-5 py-3 text-sm"><summary className="cursor-pointer font-medium text-blue-700">价格更正记录 · 最近 {data.price_corrections.length} 条{data.price_corrections.length === 20 ? "（完整记录保存在操作日志）" : ""}</summary><div className="mt-2 space-y-2">{data.price_corrections.map((entry) => <div key={entry.id} className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-slate-800">第 {entry.content.line_number ?? "—"} 项 · {entry.actor_name || "已停用用户"} · {new Date(entry.created_at).toLocaleString("zh-CN")} · 售价 CNY {Number(entry.content.previous_sale_cny).toFixed(2)} → CNY {Number(entry.content.revised_sale_cny).toFixed(2)} · 成本 CNY {Number(entry.content.previous_cost_cny).toFixed(2)} → CNY {Number(entry.content.revised_cost_cny).toFixed(2)}<span className="ml-2">原因：{entry.content.reason || "—"}</span></div>)}</div></details> : null}
+          {directPi && data.fee_adjustments?.length ? <details className="border-b px-5 py-3 text-sm"><summary className="cursor-pointer font-medium text-blue-700">PI 费用调整记录 · 最近 {data.fee_adjustments.length} 条</summary><div className="mt-2 space-y-2">{data.fee_adjustments.map((entry) => <div key={entry.id} className="rounded-lg border bg-slate-50 p-2 text-xs text-slate-700"><p>版本 {entry.content.revision ?? "—"} · {entry.actor_name || "已停用用户"} · {new Date(entry.created_at).toLocaleString("zh-CN")} · 应付总额 {entry.content.currency || o.currency} {Number(entry.content.previous?.total || 0).toFixed(2)} → {Number(entry.content.revised?.total || 0).toFixed(2)}</p><p className="mt-1">{([ ["shipping", "运费"], ["other", "其他费用"], ["discount", "折扣"], ["paypal_rate", "PayPal 费率"] ] as const).filter(([key]) => Number(entry.content.previous?.[key] || 0) !== Number(entry.content.revised?.[key] || 0)).map(([key, label]) => `${label} ${Number(entry.content.previous?.[key] || 0).toFixed(key === "paypal_rate" ? 4 : 2)} → ${Number(entry.content.revised?.[key] || 0).toFixed(key === "paypal_rate" ? 4 : 2)}${key === "paypal_rate" ? "%" : ""}`).join(" · ")}</p><p className="mt-1">原因：{entry.content.reason || "—"}</p></div>)}</div></details> : null}
           {directPi && data.warehouse_cost_changes?.length ? <details className="border-b px-5 py-3 text-sm"><summary className="cursor-pointer font-medium text-blue-700">仓库最新成本价核实 · 最近 {data.warehouse_cost_changes.length} 条</summary><div className="mt-2 space-y-2">{data.warehouse_cost_changes.map((entry) => <div key={entry.id} className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-slate-800">第 {entry.content.line_number ?? "—"} 项 · {entry.actor_name || "已离职用户"} · {new Date(entry.created_at).toLocaleString("zh-CN")} · {entry.content.before_cny == null ? "原价未留存" : `CNY ${Number(entry.content.before_cny).toFixed(2)}`} → CNY {Number(entry.content.after_cny).toFixed(2)} · 原因：{entry.content.reason || "—"}</div>)}</div></details> : null}
           {directPi && data.stock_order ? <details className="border-b px-5 py-3 text-sm"><summary className="cursor-pointer font-medium text-blue-700">备货关键进度 · 最近 {data.stock_events?.length || 0} 条</summary><div className="mt-2 space-y-2">{data.stock_events?.length ? data.stock_events.map((event) => <div key={event.id} className="flex flex-wrap gap-x-3 gap-y-1 rounded-lg border bg-slate-50 px-3 py-2 text-xs text-slate-700"><time>{new Date(event.created_at).toLocaleString("zh-CN")}</time><b>{event.label}</b><span>操作人：{event.actor_name}</span></div>) : <p className="text-xs text-slate-500">暂无关键状态变更</p>}<p className="text-xs text-slate-500">仅显示业务进度；供应商、采购与仓库内部备注不在此展示。</p></div></details> : null}
           {directPi && o.status !== "DRAFT" ? <PiAmendmentSalesPanel orderId={id} revision={o.pi_revision}
@@ -526,6 +572,18 @@ export function OrderDetailView({ id }: { id: string }) {
             </footer>
           )}
         </section>
+        <AppDialog open={feeAdjustment !== null} title="调整 PI 客户费用" description="确认后仍可补录或更正客户应付费用。金额按 PI 币种填写；已发出的 PI 请向客户发送新版。此操作不改仓库交货记录和财务实收流水。" onClose={() => { if (!busy) setFeeAdjustment(null); }} width="max-w-md">
+          {feeAdjustment ? <form onSubmit={(event) => { event.preventDefault(); void submitFeeAdjustment(); }} className="space-y-3 text-sm">
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">当前版本 {o.pi_revision} · 调整会重算应付总额及收款状态。已登记实收高于调整后的应付额时需先由财务处理，不允许产生未处理的多收款。</p>
+            <div className="grid gap-3 sm:grid-cols-2">{([
+              ["shipping", "运费（加收）"], ["other", "其他费用（加收）"], ["discount", "折扣（扣减）"],
+            ] as const).map(([key, label]) => <label key={key} className="block">{label} · {o.currency}<input required type="number" min="0" max="999999999999.99" step="0.01" value={feeAdjustment[key]} onChange={(event) => setFeeAdjustment((current) => current && { ...current, [key]: event.target.value })} className="mt-1 h-10 w-full rounded-lg border px-3" /></label>)}
+              <label className="block">PayPal 手续费率 %<input required disabled={o.payment_method !== "PayPal"} type="number" min="0" max="100" step="0.0001" value={feeAdjustment.paypalRate} onChange={(event) => setFeeAdjustment((current) => current && { ...current, paypalRate: event.target.value })} className="mt-1 h-10 w-full rounded-lg border px-3 disabled:bg-slate-100" /></label></div>
+            <p className="text-xs text-slate-500">未付尾款不作为新增费用；若金额含义有误，应先核对原 PI 和回款流水。</p>
+            <label className="block">调整原因（必填）<textarea required minLength={2} maxLength={500} value={feeAdjustment.reason} onChange={(event) => setFeeAdjustment((current) => current && { ...current, reason: event.target.value })} className="mt-1 min-h-20 w-full rounded-lg border px-3 py-2" /></label>
+            <DialogActions busy={busy} onCancel={() => setFeeAdjustment(null)} confirmLabel="确认调整并留痕" />
+          </form> : null}
+        </AppDialog>
         <AppDialog open={priceCorrection !== null} title="更正产品售价与销售成本" description="已交货代产品也可更正；提交后同步PI金额、报价快照与销售成本基准，不改采购价、仓库已核最新成本价或交货记录。已发出的PI需另行告知客户使用新版，原值及原因永久留痕。" onClose={() => { if (!busy) setPriceCorrection(null); }} width="max-w-md">
           {priceCorrection ? <form onSubmit={(event) => { event.preventDefault(); void submitPriceCorrection(); }} className="space-y-3 text-sm">
             <p className="font-medium">第 {priceCorrection.lineNumber} 项 · 只需修改有变化的一项，另一项保持原值</p>

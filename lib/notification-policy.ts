@@ -10,6 +10,7 @@ export const NOTIFICATION_TYPES = [
   { type: "PI_CHANGE_REQUESTED", label: "PI 变更待确认", popup: true, voice: true },
   { type: "PI_CHANGE_APPLIED", label: "PI 变更已确认", popup: true, voice: true },
   { type: "PI_CHANGE_REJECTED", label: "PI 变更被退回", popup: true, voice: true },
+  { type: "PI_FEE_ADJUSTED", label: "PI 客户费用调整", popup: false, voice: false },
   { type: "REGISTRATION_REVIEW", label: "新账号待审核", popup: true, voice: true },
   { type: "PROTECTION_RENEWAL_REVIEW", label: "客户保护续期待审核", popup: true, voice: true },
   { type: "CUSTOMER_ADMIN_ASSIGNED", label: "管理员分配客户", popup: true, voice: true },

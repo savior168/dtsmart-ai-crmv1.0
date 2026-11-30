@@ -16,7 +16,7 @@ const ROLE_LABELS: Record<UserRole, string> = { ADMIN: "系统管理员", SUPERV
 const policyGroups = [
   { label: "备货与仓库", types: ["STOCK_ORDER_CREATED", "STOCK_STATUS_CHANGED", "STOCK_PROGRESS_ROUTINE", "STOCK_DOCUMENT_MISSING"] },
   { label: "仓库与财务协作", types: ["SUPPLIER_FINANCE_REVIEW", "SUPPLIER_WAREHOUSE_RESULT"] },
-  { label: "PI 变更", types: ["PI_CHANGE_REQUESTED", "PI_CHANGE_APPLIED", "PI_CHANGE_REJECTED"] },
+  { label: "PI 变更", types: ["PI_CHANGE_REQUESTED", "PI_CHANGE_APPLIED", "PI_CHANGE_REJECTED", "PI_FEE_ADJUSTED"] },
   { label: "客户与账号待办", types: ["REGISTRATION_REVIEW", "PROTECTION_RENEWAL_REVIEW", "CUSTOMER_ADMIN_ASSIGNED", "CUSTOMER_HANDOVER", "FOLLOWUP_DUE"] },
   { label: "系统公告", types: ["SYSTEM_ANNOUNCEMENT"] },
 ];

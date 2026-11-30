@@ -44,6 +44,7 @@ function addPiLogo(workbook: Uint8Array): Buffer {
 
 type DirectPiOrder = {
   order_number: string;
+  pi_revision?: number | null;
   created_at?: string | null;
   confirmed_at: string;
   pi_valid_until: string | null;
@@ -222,6 +223,9 @@ export function buildDirectPiWorkbook(order: DirectPiOrder, items: DirectPiItem[
   const invoiceLabelEnd = showDualCurrencyPrices ? "J" : "I";
   const invoiceValueStart = showDualCurrencyPrices ? "K" : "J";
   const invoiceEnd = showDualCurrencyPrices ? "M" : "K";
+  if (Number.isSafeInteger(order.pi_revision) && Number(order.pi_revision) > 0) {
+    set(sheet, "A1", `PI Revision ${order.pi_revision}`, { ...base, font: { name: "Arial", sz: 8, color: { rgb: "475569" } } });
+  }
   set(sheet, showDualCurrencyPrices ? "K1" : "I1", "DCN: E-S-002 Rev.05", { ...base, alignment: { horizontal: "right" } }); merge(sheet, `${showDualCurrencyPrices ? "K" : "I"}1:${invoiceEnd}1`);
   set(sheet, "D2", document.companyName, { ...base, font: { name: "Arial", sz: 11, bold: true }, alignment: { vertical: "center", wrapText: true } }); merge(sheet, `D2:${sellerEnd}3`);
   const green: CellStyle = { ...boxed, fill: { fgColor: { rgb: "70AD47" } }, font: { name: "Arial", sz: 10, bold: true, underline: true } };
