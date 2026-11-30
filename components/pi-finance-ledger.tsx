@@ -27,7 +27,7 @@ type Summary = { received_order_currency: number; received_cny: number; outstand
   latest_cost_cny: number | null; actual_purchase_cost_cny: number | null;
   warehouse_expenses_cny: number | null; international_logistics_cny: number;
   finance_other_cny: number; gross_profit_cny: number | null; profit_rate_pct: number | null;
-  commission_reference_cny: number | null; net_profit_cny: number | null;
+  commission_reference_cny: number | null; net_profit_cny: number | null; net_profit_rate_pct: number | null;
   calculation_ready: boolean };
 type Detail = { order: OrderBase & { status: string }; entries: Entry[];
   settlement_month: string | null; settlement_updated_at: string | null;
@@ -310,9 +310,10 @@ export function PiFinanceLedger() {
                 <th className="px-3 py-2">PI金额</th><th className="px-3 py-2">实收</th><th className="px-3 py-2">待收</th>
                 <th title="PI有效产品行的最新成本价 × 订单数量汇总" className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
                 <th className="px-3 py-2">仓库其他费 CNY</th><th className="px-3 py-2">国际物流费 CNY</th><th className="px-3 py-2">报销费用 CNY</th>
-                <th className="px-3 py-2">应计提成参考 CNY</th><th className="px-3 py-2">参考利润率</th>
-                {canViewNetProfit ? <><th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY</th><th className="px-3 py-2">纯利 CNY</th></> : null}
-                <th className="px-3 py-2">结算月份</th>
+                {canViewNetProfit ? <th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY</th> : null}
+                <th className="px-3 py-2">毛利润（率）</th>
+                {canViewNetProfit ? <th className="px-3 py-2">纯利润（率）</th> : null}
+                <th className="px-3 py-2">应计提成金额 CNY</th><th className="px-3 py-2">结算月份</th>
                 <th className="sticky right-0 bg-slate-50 px-3 py-2 text-center">操作</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">{orders.map((order) => <tr key={order.id} className={selectedId === order.id ? "bg-blue-50" : "hover:bg-slate-50"}>
@@ -333,11 +334,13 @@ export function PiFinanceLedger() {
                 ].join("\n") : undefined}>{order.warehouse_costs ? amountText(order.warehouse_costs.shipping_cny + order.warehouse_costs.other_cny) : "待核算"}</td>
                 <td className="px-3 py-2">CNY {Number(order.summary.international_logistics_cny).toFixed(2)}</td>
                 <td className="px-3 py-2">CNY {Number(order.summary.finance_other_cny).toFixed(2)}</td>
+                {canViewNetProfit ? <td className="px-3 py-2">{amountText(order.summary.actual_purchase_cost_cny)}</td> : null}
+                <td className="px-3 py-2">{amountText(order.summary.gross_profit_cny)}{order.summary.profit_rate_pct !== null
+                  ? `（${Number(order.summary.profit_rate_pct).toFixed(2)}%）` : ""}</td>
+                {canViewNetProfit ? <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}{order.summary.net_profit_rate_pct !== null
+                  ? `（${Number(order.summary.net_profit_rate_pct).toFixed(2)}%）` : ""}{order.summary.net_profit_cny !== null && !order.cost_reviewed
+                    ? <span className="ml-1 text-[11px] text-slate-500">（暂估）</span> : null}</td> : null}
                 <td className="px-3 py-2">{amountText(order.summary.commission_reference_cny)}</td>
-                <td className="px-3 py-2">{order.summary.profit_rate_pct === null ? "待核算" : `${Number(order.summary.profit_rate_pct).toFixed(2)}%`}</td>
-                {canViewNetProfit ? <><td className="px-3 py-2">{amountText(order.summary.actual_purchase_cost_cny)}</td>
-                  <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}{order.summary.net_profit_cny !== null && !order.cost_reviewed
-                    ? <span className="ml-1 text-[11px] text-slate-500">（暂估）</span> : null}</td></> : null}
                 <td className="px-3 py-2">{monthText(order.settlement_month)}</td>
                 <td className={`sticky right-0 px-3 py-2 text-center ${selectedId === order.id ? "bg-blue-50" : "bg-white"}`}>
                   <button type="button" onClick={() => selectOrder(order.id)} className="whitespace-nowrap font-medium text-blue-700 hover:underline">

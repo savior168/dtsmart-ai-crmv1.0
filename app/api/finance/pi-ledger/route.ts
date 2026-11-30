@@ -172,7 +172,8 @@ export async function GET(request: NextRequest) {
           settlement_updated_at: settlement?.updated_at || null,
           summary: { ...summary,
           actual_purchase_cost_cny: canViewNetProfit ? summary.actual_purchase_cost_cny : null,
-          net_profit_cny: canViewNetProfit ? summary.net_profit_cny : null },
+          net_profit_cny: canViewNetProfit ? summary.net_profit_cny : null,
+          net_profit_rate_pct: canViewNetProfit ? summary.net_profit_rate_pct : null },
           warehouse_costs: expense ? { packaging_cny: Number(expense.packaging_cost_cny),
             shipping_cny: Number(expense.shipping_expenses_cny), other_cny: Number(expense.procurement_expenses_cny),
             items: stockExpenseItems } : null };
@@ -282,6 +283,7 @@ export async function GET(request: NextRequest) {
       ...reviewedSummary,
       actual_purchase_cost_cny: canViewNetProfit ? reviewedSummary.actual_purchase_cost_cny : null,
       net_profit_cny: canViewNetProfit ? reviewedSummary.net_profit_cny : null,
+      net_profit_rate_pct: canViewNetProfit ? reviewedSummary.net_profit_rate_pct : null,
     }, can_view_net_profit: canViewNetProfit,
     can_record_receipt: canRecordReceipt,
     can_record_expense: hasPermission(account, "finance.expenses.manage") });

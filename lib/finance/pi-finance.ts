@@ -80,6 +80,7 @@ export function summarizePiFinance(input: {
   const grossReady = costReady && latestComplete && input.costsReviewed === true
     && due <= 0 && receiptCny > 0 && expenseCents !== null;
   const grossCents = grossReady ? cents(receiptCny) - latestCents - expenseCents! : null;
+  const netCents = canFinalize && expenseCents !== null ? salesCents! - purchaseCents - expenseCents : null;
   return {
     received_order_currency: receiptApplied,
     received_cny: receiptCny,
@@ -92,8 +93,8 @@ export function summarizePiFinance(input: {
     gross_profit_cny: grossCents === null ? null : grossCents / 100,
     profit_rate_pct: grossCents === null ? null : grossCents / cents(receiptCny) * 100,
     commission_reference_cny: grossCents === null ? null : grossCents / 100,
-    net_profit_cny: canFinalize && expenseCents !== null
-      ? (salesCents! - purchaseCents - expenseCents) / 100 : null,
+    net_profit_cny: netCents === null ? null : netCents / 100,
+    net_profit_rate_pct: netCents === null ? null : netCents / salesCents! * 100,
     calculation_ready: costReady && latestComplete,
   };
 }
