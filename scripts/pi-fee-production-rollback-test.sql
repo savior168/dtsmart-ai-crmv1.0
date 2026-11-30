@@ -16,6 +16,9 @@ values('90000000-0000-4000-8000-000000000231','CODEX-ROLLBACK-FEE-CUSTOMER-20261
 insert into public.pi_payment_accounts(id,label,currency,instructions,payment_channel)
 values('90000000-0000-4000-8000-000000000331','CODEX-ROLLBACK-PAYPAL-20261019','USD','Rollback-only PayPal account','PayPal');
 
+select set_config('test.fx_available', exists (select 1 from public.pi_exchange_rate_snapshots
+  where currency='USD' and source='BAIDU_FINSCOPE'
+    and cny_per_unit>0 and synced_at>=now()-interval '15 minutes')::text, true);
 set local role authenticated;
 select set_config('request.jwt.claim.sub','90000000-0000-4000-8000-000000000131',true);
 
@@ -23,8 +26,6 @@ do $$
 declare
   pi public.sales_orders;
   stock public.stock_orders;
-  revised jsonb;
-  rejected boolean;
 begin
   pi := public.create_direct_pi_order_with_fees(
     '90000000-0000-4000-8000-000000000231','CODEX-ROLLBACK-FEE-20261019','USD',0.1,20,
@@ -44,15 +45,36 @@ begin
     or pi.total_cny <> 157.5 or pi.total_amount <> 15.75 then
     raise exception 'PI PayPal fee sign, currency conversion or total mismatch';
   end if;
+  if current_setting('test.fx_available')='true' then
+    pi := public.submit_direct_pi_order(pi.id,pi.pi_revision);
+    select * into stock from public.stock_orders where sales_order_id=pi.id;
+    if pi.status <> 'WAITING_STOCK' or stock.status <> 'WAITING'
+      or stock.sales_order_id <> pi.id
+      or not exists (select 1 from public.sales_orders submitted
+        where submitted.id=stock.sales_order_id and submitted.total_cny=157.5 and submitted.total_amount=15.75) then
+      raise exception 'Submitted PI fee totals or stock-order linkage mismatch';
+    end if;
+  end if;
+end $$;
 
-  pi := public.submit_direct_pi_order(pi.id,pi.pi_revision);
-  select * into stock from public.stock_orders where sales_order_id=pi.id;
-  if pi.status <> 'WAITING_STOCK' or stock.status <> 'WAITING'
-    or stock.sales_order_id <> pi.id
-    or not exists (select 1 from public.sales_orders submitted
-      where submitted.id=stock.sales_order_id and submitted.total_cny=157.5 and submitted.total_amount=15.75)
-    then
-    raise exception 'Submitted PI fee totals or stock-order linkage mismatch';
+-- When the external reference rate is stale, simulate confirmation only for
+-- this transaction's new fixture. Never refresh an existing production rate.
+reset role;
+update public.sales_orders set status='WAITING_STOCK', confirmed_at=now()
+  where warehouse_reference_number='CODEX-ROLLBACK-FEE-20261019' and status='DRAFT';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','90000000-0000-4000-8000-000000000131',true);
+
+do $$
+declare
+  pi public.sales_orders;
+  revised jsonb;
+  rejected boolean;
+begin
+  select * into pi from public.sales_orders
+    where warehouse_reference_number='CODEX-ROLLBACK-FEE-20261019';
+  if pi.status <> 'WAITING_STOCK' then
+    raise exception 'New rollback fixture was not advanced to confirmed state';
   end if;
 
   revised := public.adjust_direct_pi_fees(pi.id, pi.pi_revision, 4, 4, 4, 5,
