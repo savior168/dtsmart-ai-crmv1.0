@@ -401,8 +401,9 @@ export function PiFinanceLedger() {
             ? <label className="text-sm">折算人民币金额（CNY）<input type="number" min="0.01" step="0.01" value={amountCny} onChange={(event) => setAmountCny(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" />
               {Number(amount) > 0 && Number(amountCny) > 0 ? <small className="block text-slate-500">折算汇率：1 {detail.order.currency} ≈ {Number(Number(amountCny) / Number(amount)).toFixed(4)} CNY</small> : null}</label>
             : <p className="self-end text-xs text-slate-500">人民币金额与本次登记金额相同，无需重复填写。</p>}
-          {kind === "RECEIPT" ? <><label className="text-sm">收款账户<select value={paymentAccountId} onChange={(event) => setPaymentAccountId(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2"><option value="">未指定</option>
-              {detail.payment_accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.currency}</option>)}</select></label></> : null}
+          {kind === "RECEIPT" ? <label className="text-sm">收款账户<select value={paymentAccountId} onChange={(event) => setPaymentAccountId(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2"><option value="">未指定</option>
+              {detail.payment_accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.currency}</option>)}</select>
+              <small className="mt-1 block text-slate-500">仅显示已启用的 {detail.order.currency} 收款账户；可在财务设置中维护。</small></label> : null}
           {kind === "OTHER_COST" ? <label className="text-sm">费用项目<input value={itemName} maxLength={100} onChange={(event) => setItemName(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label> : null}
           <label className="text-sm">银行/付款凭证号<input value={reference} maxLength={120} onChange={(event) => setReference(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
           <label className="text-sm sm:col-span-2">{kind === "RECEIPT" && detail.order.currency !== "CNY" ? "折算依据（必填）" : "说明"}<input value={note} maxLength={500}
