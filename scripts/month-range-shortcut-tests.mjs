@@ -7,6 +7,9 @@ assert.deepEqual(monthRange(2024, 2, 2), { from: "2024-02-01", to: "2024-02-29" 
 assert.deepEqual(monthRange(2026, 11, 12), { from: "2026-11-01", to: "2026-12-31" });
 assert.throws(() => monthRange(2026, 12, 11));
 assert.throws(() => monthRange(2026, 0, 1));
+const shortcut = readFileSync(new URL("../components/ui/month-range-shortcut.tsx", import.meta.url), "utf8");
+assert.doesNotMatch(shortcut, /<form\b/, "month shortcut must not nest a form inside a parent filter form");
+assert.match(shortcut, /<button type="button"[\s\S]*?onClick=/);
 
 for (const component of ["orders-view", "sales-reports-view", "stock-orders-view", "supplier-reconciliation-view"]) {
   const source = readFileSync(new URL(`../components/${component}.tsx`, import.meta.url), "utf8");

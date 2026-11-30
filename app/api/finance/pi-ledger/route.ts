@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
     const orderId = request.nextUrl.searchParams.get("order_id") || "";
     if (orderId && !uuid.test(orderId)) throw new Error("PI编号无效");
     if (!orderId) {
-      const { search, from, toExclusive, salesUserId, registrationStatus, orderStatus, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
+      const { search, from, toExclusive, salesUserId, registrationStatus, orderStatuses, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
       let query = admin.from("sales_orders")
         .select("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id,status", { count: "exact" })
         .neq("status", "DRAFT").neq("status", "CANCELLED").order("created_at", { ascending: false })
@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
         if (salesUserId && salesUserId !== account.id) throw new Error("FORBIDDEN");
         query = query.eq("sales_user_id", account.id);
       } else if (salesUserId) query = query.eq("sales_user_id", salesUserId);
-      if (orderStatus) query = query.eq("status", orderStatus);
+      if (orderStatuses.length) query = query.in("status", orderStatuses);
       if (search) query = query.or(`warehouse_reference_number.ilike.%${search}%,order_number.ilike.%${search}%,customer_name_snapshot.ilike.%${search}%,customer_short_name.ilike.%${search}%`);
       if (from) query = query.gte("created_at", `${from}T00:00:00+08:00`);
       if (toExclusive) query = query.lt("created_at", toExclusive);
@@ -185,7 +185,7 @@ export async function GET(request: NextRequest) {
         can_record_expense: canRecordExpense, sales_people: salesPeople });
     }
     const { data: order, error: orderError } = await admin.from("sales_orders")
-      .select("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,status,pi_revision,confirmed_at,created_at,sales_user_id")
+      .select("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,payment_shipment_control_required,payment_account_id,status,pi_revision,confirmed_at,created_at,sales_user_id")
       .eq("id", orderId).maybeSingle();
     if (orderError) throw orderError;
     if (!order) return NextResponse.json({ error: "PI不存在" }, { status: 404 });

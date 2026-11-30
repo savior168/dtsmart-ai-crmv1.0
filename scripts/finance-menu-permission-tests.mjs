@@ -49,6 +49,8 @@ assert.match(ledgerApi, /warehouse_reference_number\.ilike\.%(?:\$\{search\})%/)
 assert.match(ledgerApi, /\.select\("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id,status"/);
 assert.match(ledgerApi, /customer_name_snapshot\.ilike\.%(?:\$\{search\})%/);
 assert.match(ledgerView, /order\.customer_name_snapshot\?\.trim\(\) \|\| order\.customer_short_name/);
+assert.match(ledgerView, /max-w-44 px-3 py-2 text-left/);
+assert.match(ledgerView, /block max-w-40 truncate/);
 assert.match(ledgerView, /const piNumber = \(order: OrderBase\) => order\.warehouse_reference_number\?\.trim\(\) \|\| order\.order_number/);
 assert.match(ledgerView, /id="pi-finance-drawer-title"[\s\S]*?\{detail \? piNumber\(detail\.order\)/);
 assert.match(ledgerApi, /actual_purchase_cost_cny: canViewNetProfit \? summary\.actual_purchase_cost_cny : null/);
@@ -58,18 +60,19 @@ assert.match(ledgerView, /detail\.can_view_net_profit \? <>[\s\S]*?采购成本[
 const ledgerHead = ledgerView.match(/<table className="min-w-\[1700px\][\s\S]*?<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1];
 assert.ok(ledgerHead, "ledger table header");
 assert.deepEqual([...ledgerHead.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]), [
-  "订单号", "下单月份", "订单日期", "销售人员", "客户名称", "PI金额", "实收", "待收", "销售成本 CNY", "包装费 CNY",
-  "仓库其他费 CNY", "国际物流费 CNY", "报销费用 CNY", "采购成本 CNY", "毛利润（率）",
-  "纯利润（率）", "应计提成金额 CNY", "结算月份", "操作",
+  "订单号", "下单月份", "订单日期", "销售人员", "客户名称", "PI金额", "实收", "待收", "销售成本", "包装费",
+  "仓库其他费", "国际物流费", "报销费用", "采购成本", "毛利润（率）",
+  "纯利润（率）", "应计提成金额", "结算月份", "操作",
 ]);
 assert.match(ledgerView, /title=\{order\.warehouse_costs \? \[/);
 assert.match(ledgerView, /aria-label="登记核对状态"/);
-assert.match(ledgerView, /aria-label="PI订单状态"/);
+assert.match(ledgerView, /SearchableMultiSelectFilter label="订单状态"/);
+assert.match(ledgerView, /onMonthRangeApply=\{\(\{ from, to \}\) => \{[\s\S]*?setFilters\(\{ search: search\.trim\(\), from, to,/);
 assert.match(ledgerView, /orderMonth\(order\.created_at\)/);
 assert.match(ledgerView, /orderDate\(order\.created_at\)/);
 assert.match(ledgerApi, /query\.gte\("created_at"/);
 assert.match(ledgerApi, /query\.lt\("created_at"/);
-assert.match(ledgerApi, /query\.eq\("status", orderStatus\)/);
+assert.match(ledgerApi, /query\.in\("status", orderStatuses\)/);
 assert.doesNotMatch(ledgerView, /历史PI待登记统计/);
 assert.match(ledgerView, /whitespace-nowrap bg-slate-50 text-slate-600/);
 assert.match(ledgerApi, /SET_SETTLEMENT_MONTH[\s\S]*finance\.expenses\.manage/);

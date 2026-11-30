@@ -109,9 +109,16 @@ assert.doesNotMatch(ledgerView, /<td className="px-3 py-2">\{amountText\(order\.
 assert.doesNotMatch(ledgerView, /<td className="px-3 py-2">CNY \{Number\(order\.summary\.received_cny\)\.toFixed\(2\)\}<\/td>/);
 assert.match(ledgerView, /<table className="min-w-\[1700px\] w-full whitespace-nowrap/);
 assert.match(ledgerView, /order\.currency\} \{Number\(order\.summary\.received_order_currency\)\.toFixed\(2\)\}/);
-assert.match(ledgerView, /销售成本 CNY/);
-assert.match(ledgerView, /canViewNetProfit \? <th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY/);
+assert.match(ledgerView, /<th title="PI有效产品行的最新成本价 × 订单数量汇总；金额以 CNY 显示" className="px-3 py-2">销售成本<\/th>/);
+assert.match(ledgerView, /canViewNetProfit \? <th title="仓库登记的各回货来源采购价 × 对应数量汇总；金额以 CNY 显示" className="px-3 py-2">采购成本<\/th>/);
+assert.match(ledgerView, /<th className="px-3 py-2">应计提成金额<\/th>/);
+assert.match(ledgerView, /value\.slice\(0, 7\)\.replace\("-", "\/"\)/);
+assert.match(ledgerView, /<th className="px-3 py-2">毛利润（率）<\/th>/);
+assert.match(ledgerView, /<th className="px-3 py-2">纯利润（率）<\/th>/);
 assert.match(ledgerView, /按PI币种/);
+assert.match(ledgerRoute, /payment_shipment_control_required,payment_account_id,status/);
+assert.match(ledgerView, /setPaymentAccountId\(preferred && detail\.payment_accounts\.some\(\(account\) => account\.id === preferred\) \? preferred : ""\)/);
+assert.match(ledgerView, /PI原收款账户已停用或币种不符/);
 assert.match(ledgerView, /纯利暂估/);
 assert.match(ledgerView, /确认费用已核齐/);
 assert.match(ledgerRoute, /currentHash !== expectedHash/);
