@@ -77,34 +77,38 @@ begin
     raise exception 'New rollback fixture was not advanced to confirmed state';
   end if;
 
-  revised := public.adjust_direct_pi_fees(pi.id, pi.pi_revision, 4, 4, 4, 5,
+  revised := public.adjust_direct_pi_fees(pi.id, pi.pi_revision, 4, 6, 4, 4, 5,
     'Rollback-only customer fee correction');
   if (revised->>'revision')::integer <> pi.pi_revision+1
-    or (revised->>'total_amount')::numeric <> 19.95
+    or (revised->>'total_amount')::numeric <> 21.00
     or not exists (select 1 from public.sales_orders s where s.id=pi.id
       and s.shipping_cost=4 and s.shipping_cny=40
+      and s.last_balance_amount=6 and s.last_balance_cny=60 and s.last_balance_source='PAYMENT'
       and s.other_charge_amount=4 and s.other_charge_cny=40
       and s.discount_amount=4 and s.discount_cny=40
-      and s.paypal_fee_amount=0.95 and s.paypal_fee_cny=9.50
-      and s.total_amount=19.95 and s.total_cny=199.50
+      and s.paypal_fee_amount=1.00 and s.paypal_fee_cny=10.00
+      and s.total_amount=21.00 and s.total_cny=210.00
       and s.pi_revision=pi.pi_revision+1)
     or not exists (select 1 from public.quotes q where q.id=pi.quote_id
-      and q.total_amount=19.95 and q.total_cny=199.50 and q.amount=19.95)
+      and q.last_balance_amount=6 and q.last_balance_cny=60
+      and q.total_amount=21.00 and q.total_cny=210.00 and q.amount=21.00)
     or not exists (select 1 from public.audit_logs a where a.target_id=pi.id
       and a.action='PI_CUSTOMER_FEES_ADJUSTED'
+      and (a.content->'previous'->>'balance')::numeric=5
+      and (a.content->'revised'->>'balance')::numeric=6
       and a.content->>'reason'='Rollback-only customer fee correction') then
     raise exception 'Submitted PI fee adjustment, quote synchronization or audit mismatch';
   end if;
   rejected := false;
   begin
-    perform public.adjust_direct_pi_fees(pi.id, pi.pi_revision, 4, 4, 4, 5,
+    perform public.adjust_direct_pi_fees(pi.id, pi.pi_revision, 4, 6, 4, 4, 5,
       'Stale revision must be rejected');
   exception when others then rejected := true; end;
   if not rejected then raise exception 'Stale PI revision was accepted'; end if;
   perform set_config('request.jwt.claim.sub','90000000-0000-4000-8000-000000000999',true);
   rejected := false;
   begin
-    perform public.adjust_direct_pi_fees(pi.id, pi.pi_revision+1, 5, 4, 4, 5,
+    perform public.adjust_direct_pi_fees(pi.id, pi.pi_revision+1, 5, 6, 4, 4, 5,
       'Unrelated user must be rejected');
   exception when others then rejected := true; end;
   if not rejected then raise exception 'Unrelated user adjusted PI fees'; end if;
