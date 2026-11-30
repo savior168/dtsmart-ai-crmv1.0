@@ -94,10 +94,11 @@ assert.match(ledgerView, /applied_order_amount: kind === "RECEIPT" \? Number\(am
 assert.match(ledgerView, /amount_cny: kind !== "RECEIPT" \|\| detail\.order\.currency === "CNY" \? Number\(amount\) : Number\(amountCny\)/);
 assert.match(ledgerRoute, /kind !== "RECEIPT" && \(currency !== "CNY" \|\| amountCny !== amount\)/);
 assert.match(ledgerView, /currency: kind === "RECEIPT" \? detail\.order\.currency : "CNY"/);
-assert.match(ledgerView, /PI销售额（PI币种）/);
-assert.match(ledgerView, /实收（PI币种）/);
+assert.match(ledgerView, /<th className="px-3 py-2">PI金额<\/th><th className="px-3 py-2">实收<\/th><th className="px-3 py-2">待收<\/th>/);
+assert.doesNotMatch(ledgerView, /<th[^>]*>PI销售额 CNY<\/th>|<th[^>]*>实收 CNY<\/th>/);
+assert.match(ledgerView, /order\.currency\} \{Number\(order\.summary\.received_order_currency\)\.toFixed\(2\)\}/);
 assert.match(ledgerView, /销售成本 CNY/);
-assert.match(ledgerView, /canViewNetProfit \? <><th className="px-3 py-2">实际采购成本 CNY/);
+assert.match(ledgerView, /canViewNetProfit \? <><th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY/);
 assert.match(ledgerView, /按PI币种/);
 assert.match(ledgerView, /纯利暂估/);
 assert.match(ledgerView, /确认费用已核齐/);

@@ -288,16 +288,15 @@ export function PiFinanceLedger() {
           {total > 20 ? <span className="text-xs text-slate-500">第 {page} / {Math.ceil(total / 20)} 页</span> : null}</div>
         {ordersLoading ? <p role="status" className="py-4 text-slate-500">正在查找PI…</p>
           : orders.length ? <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200">
-            <table className="min-w-[1900px] w-full text-right text-xs tabular-nums">
+            <table className="min-w-[1700px] w-full text-right text-xs tabular-nums">
               <thead className="whitespace-nowrap bg-slate-50 text-slate-600"><tr>
                 <th className="px-3 py-2 text-left">订单号</th><th className="px-3 py-2">下单月份</th><th className="px-3 py-2">订单记录日期</th>
                 <th className="px-3 py-2 text-left">销售人员</th><th className="px-3 py-2 text-left">客户名称</th>
-                <th className="px-3 py-2">PI销售额（PI币种）</th><th className="px-3 py-2">PI销售额 CNY</th>
-                <th className="px-3 py-2">实收（PI币种）</th><th title="外币未结汇时为按回款日确认汇率折算的暂估金额" className="px-3 py-2">实收 CNY</th><th className="px-3 py-2">待收（PI币种）</th>
-                <th className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
+                <th className="px-3 py-2">PI金额</th><th className="px-3 py-2">实收</th><th className="px-3 py-2">待收</th>
+                <th title="PI产品按各回货来源的最新成本价 × 对应数量汇总" className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
                 <th className="px-3 py-2">仓库其他费 CNY</th><th className="px-3 py-2">国际物流费 CNY</th><th className="px-3 py-2">报销费用 CNY</th>
                 <th className="px-3 py-2">应计提成参考 CNY</th><th className="px-3 py-2">参考利润率</th>
-                {canViewNetProfit ? <><th className="px-3 py-2">实际采购成本 CNY</th><th className="px-3 py-2">纯利 CNY</th></> : null}
+                {canViewNetProfit ? <><th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY</th><th className="px-3 py-2">纯利 CNY</th></> : null}
                 <th className="px-3 py-2">结算月份</th>
                 <th className="sticky right-0 bg-slate-50 px-3 py-2 text-center">操作</th>
               </tr></thead>
@@ -310,9 +309,7 @@ export function PiFinanceLedger() {
                   {order.customer_name_snapshot?.trim() && order.customer_short_name && order.customer_name_snapshot.trim() !== order.customer_short_name
                     ? <span className="block text-[11px] text-slate-500">{order.customer_short_name}</span> : null}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.total_amount).toFixed(2)}</td>
-                <td className="px-3 py-2">{amountText(order.total_cny)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.received_order_currency).toFixed(2)}</td>
-                <td className="px-3 py-2">CNY {Number(order.summary.received_cny).toFixed(2)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.outstanding_order_currency).toFixed(2)}</td>
                 <td className="px-3 py-2">{amountText(order.summary.latest_cost_cny)}</td>
                 <td className="px-3 py-2">{order.warehouse_costs ? amountText(order.warehouse_costs.packaging_cny) : "待核算"}</td>
@@ -356,8 +353,8 @@ export function PiFinanceLedger() {
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center gap-3"><PiPaymentStatusBadge payment={detail.payment_status} showRate/></div>
         <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
-          <div className="rounded-lg bg-slate-50 p-3">PI销售额<br/><b>{amountText(detail.order.total_cny)}</b></div>
-          <div className="rounded-lg bg-blue-50 p-3">累计回款<br/><b>{detail.order.currency} {Number(detail.summary.received_order_currency).toFixed(2)}</b><small className="block">折算 CNY {Number(detail.summary.received_cny).toFixed(2)}</small></div>
+          <div className="rounded-lg bg-slate-50 p-3">PI金额<br/><b>{detail.order.currency} {Number(detail.order.total_amount).toFixed(2)}</b></div>
+          <div className="rounded-lg bg-blue-50 p-3">累计回款<br/><b>{detail.order.currency} {Number(detail.summary.received_order_currency).toFixed(2)}</b></div>
           <div className="rounded-lg bg-amber-50 p-3">待收金额<br/><b>{detail.order.currency} {Number(detail.summary.outstanding_order_currency).toFixed(2)}</b></div>
           <div className="rounded-lg bg-emerald-50 p-3">应计提成金额<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">已收款－最新成本－费用；非最终提成</small></div>
         </div>
@@ -366,7 +363,7 @@ export function PiFinanceLedger() {
           <span>仓库费用 {amountText(detail.summary.warehouse_expenses_cny)}</span>
           <span>国际物流 CNY {Number(detail.summary.international_logistics_cny).toFixed(2)}</span>
           <span>报销费用 CNY {Number(detail.summary.finance_other_cny).toFixed(2)}</span>
-          {detail.can_view_net_profit ? <><span>实际采购成本 {amountText(detail.summary.actual_purchase_cost_cny)}</span>
+          {detail.can_view_net_profit ? <><span>采购成本 {amountText(detail.summary.actual_purchase_cost_cny)}</span>
             <b className="text-emerald-800">{detail.cost_review.reviewed && detail.summary.net_profit_cny !== null ? "实际纯利" : "纯利暂估"} {amountText(detail.summary.net_profit_cny)}</b></> : null}
         </div>
         <div className="mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-900">

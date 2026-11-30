@@ -53,14 +53,13 @@ assert.match(ledgerView, /const piNumber = \(order: OrderBase\) => order\.wareho
 assert.match(ledgerView, /id="pi-finance-drawer-title"[\s\S]*?\{detail \? piNumber\(detail\.order\)/);
 assert.match(ledgerApi, /actual_purchase_cost_cny: canViewNetProfit \? summary\.actual_purchase_cost_cny : null/);
 assert.match(ledgerApi, /net_profit_cny: canViewNetProfit \? summary\.net_profit_cny : null/);
-assert.match(ledgerView, /detail\.can_view_net_profit \? <>[\s\S]*?实际采购成本[\s\S]*?纯利暂估/);
-const ledgerHead = ledgerView.match(/<table className="min-w-\[1900px\][\s\S]*?<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1];
+assert.match(ledgerView, /detail\.can_view_net_profit \? <>[\s\S]*?采购成本[\s\S]*?纯利暂估/);
+const ledgerHead = ledgerView.match(/<table className="min-w-\[1700px\][\s\S]*?<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1];
 assert.ok(ledgerHead, "ledger table header");
 assert.deepEqual([...ledgerHead.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]), [
-  "订单号", "下单月份", "订单记录日期", "销售人员", "客户名称", "PI销售额（PI币种）", "PI销售额 CNY",
-  "实收（PI币种）", "实收 CNY", "待收（PI币种）", "销售成本 CNY", "包装费 CNY",
+  "订单号", "下单月份", "订单记录日期", "销售人员", "客户名称", "PI金额", "实收", "待收", "销售成本 CNY", "包装费 CNY",
   "仓库其他费 CNY", "国际物流费 CNY", "报销费用 CNY", "应计提成参考 CNY", "参考利润率",
-  "实际采购成本 CNY", "纯利 CNY", "结算月份", "操作",
+  "采购成本 CNY", "纯利 CNY", "结算月份", "操作",
 ]);
 assert.match(ledgerView, /title=\{order\.warehouse_costs \? \[/);
 assert.match(ledgerView, /aria-label="登记核对状态"/);
