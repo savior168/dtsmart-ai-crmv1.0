@@ -293,7 +293,7 @@ export function PiFinanceLedger() {
                 <th className="px-3 py-2 text-left">订单号</th><th className="px-3 py-2">下单月份</th><th className="px-3 py-2">订单记录日期</th>
                 <th className="px-3 py-2 text-left">销售人员</th><th className="px-3 py-2 text-left">客户名称</th>
                 <th className="px-3 py-2">PI金额</th><th className="px-3 py-2">实收</th><th className="px-3 py-2">待收</th>
-                <th title="PI产品按各回货来源的最新成本价 × 对应数量汇总" className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
+                <th title="PI有效产品行的最新成本价 × 订单数量汇总" className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
                 <th className="px-3 py-2">仓库其他费 CNY</th><th className="px-3 py-2">国际物流费 CNY</th><th className="px-3 py-2">报销费用 CNY</th>
                 <th className="px-3 py-2">应计提成参考 CNY</th><th className="px-3 py-2">参考利润率</th>
                 {canViewNetProfit ? <><th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY</th><th className="px-3 py-2">纯利 CNY</th></> : null}
@@ -357,7 +357,7 @@ export function PiFinanceLedger() {
           <div className="rounded-lg bg-emerald-50 p-3">应计提成金额<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">已收款－最新成本－费用；非最终提成</small></div>
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
-          <span title="按各产品来源的最新成本单价乘以对应数量汇总">销售成本 {amountText(detail.summary.latest_cost_cny)}</span>
+          <span title="按PI有效产品行的最新成本价乘以订单数量汇总">销售成本 {amountText(detail.summary.latest_cost_cny)}</span>
           <span>仓库费用 {amountText(detail.summary.warehouse_expenses_cny)}</span>
           <span>国际物流 CNY {Number(detail.summary.international_logistics_cny).toFixed(2)}</span>
           <span>报销费用 CNY {Number(detail.summary.finance_other_cny).toFixed(2)}</span>

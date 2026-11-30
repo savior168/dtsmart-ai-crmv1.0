@@ -14,17 +14,18 @@ export function piFinanceMonth(value: string | null | undefined): string | null 
 }
 
 export type PiCostLine = { id: string; quantity: number };
+export type PiSalesCostLine = { quantity: number; estimated_unit_cost_cny: number | null };
 export type PiCostSource = {
   stock_order_item_id: string;
   quantity: number;
   purchase_unit_price_cny: number;
-  warehouse_actual_unit_cost_cny: number | null;
 };
 
 export function summarizePiFinance(input: {
   orderAmount: number;
   orderTotalCny: number | null;
   lines: PiCostLine[];
+  piLines: PiSalesCostLine[];
   sources: PiCostSource[];
   warehouseExpenses: { packaging_cny: number; shipping_cny: number; other_cny: number } | null;
   entries: PiFinanceEntry[];
@@ -44,7 +45,17 @@ export function summarizePiFinance(input: {
   let latestCents = 0;
   let purchaseCents = 0;
   let sourceComplete = input.lines.length > 0;
-  let latestComplete = sourceComplete;
+  let latestComplete = input.piLines.length > 0;
+  for (const line of input.piLines) {
+    const unitCost = line.estimated_unit_cost_cny;
+    if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0 || unitCost === null
+      || !Number.isFinite(unitCost) || unitCost < 0 || !Number.isSafeInteger(cents(unitCost))
+      || Math.abs(unitCost * 100 - cents(unitCost)) >= 1e-7) {
+      latestComplete = false;
+      continue;
+    }
+    latestCents += line.quantity * cents(unitCost);
+  }
   for (const line of input.lines) {
     const sources = input.sources.filter((source) => source.stock_order_item_id === line.id);
     const quantity = sources.reduce((sum, source) => sum + source.quantity, 0);
@@ -54,11 +65,8 @@ export function summarizePiFinance(input: {
         && Number.isSafeInteger(cents(value)) && Math.abs(value * 100 - cents(value)) < 1e-7;
       if (!Number.isSafeInteger(source.quantity) || !validMoney(source.purchase_unit_price_cny)) sourceComplete = false;
       else purchaseCents += source.quantity * cents(source.purchase_unit_price_cny);
-      if (source.warehouse_actual_unit_cost_cny === null || !validMoney(source.warehouse_actual_unit_cost_cny)) latestComplete = false;
-      else latestCents += source.quantity * cents(source.warehouse_actual_unit_cost_cny);
     }
   }
-  if (!sourceComplete) latestComplete = false;
   const warehouse = input.warehouseExpenses;
   const warehouseValid = warehouse && [warehouse.packaging_cny, warehouse.shipping_cny, warehouse.other_cny]
     .every((value) => Number.isFinite(value) && value >= 0 && Number.isSafeInteger(cents(value)));
@@ -76,7 +84,7 @@ export function summarizePiFinance(input: {
     received_order_currency: receiptApplied,
     received_cny: receiptCny,
     outstanding_order_currency: due,
-    latest_cost_cny: sourceComplete && latestComplete ? latestCents / 100 : null,
+    latest_cost_cny: latestComplete ? latestCents / 100 : null,
     actual_purchase_cost_cny: sourceComplete ? purchaseCents / 100 : null,
     warehouse_expenses_cny: warehouseCents === null ? null : warehouseCents / 100,
     international_logistics_cny: logistics,

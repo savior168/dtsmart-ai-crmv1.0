@@ -13,9 +13,10 @@ assert.equal(piRegistrationStatus([{ direction: 1 }], true), "REVIEWED");
 const finance = (overrides = {}) => summarizePiFinance({
   orderAmount: 1000, orderTotalCny: 1000,
   lines: [{ id: "line", quantity: 50 }],
+  piLines: [{ quantity: 50, estimated_unit_cost_cny: 12.6 }],
   sources: [
-    { stock_order_item_id: "line", quantity: 40, purchase_unit_price_cny: 11.5, warehouse_actual_unit_cost_cny: 12.5 },
-    { stock_order_item_id: "line", quantity: 10, purchase_unit_price_cny: 12, warehouse_actual_unit_cost_cny: 13 },
+    { stock_order_item_id: "line", quantity: 40, purchase_unit_price_cny: 11.5 },
+    { stock_order_item_id: "line", quantity: 10, purchase_unit_price_cny: 12 },
   ],
   warehouseExpenses: { packaging_cny: 40, shipping_cny: 50, other_cny: 10 },
   entries: [
@@ -56,13 +57,18 @@ assert.equal(finance({ allShipped: false }).commission_reference_cny, null);
 assert.equal(finance({ costsReviewed: false }).gross_profit_cny, null);
 assert.equal(finance({ entries: [{ entry_kind: "RECEIPT", direction: 1, amount_cny: 900, applied_order_amount: 900 }] }).gross_profit_cny, null);
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 40,
-  purchase_unit_price_cny: 11.5, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
+  purchase_unit_price_cny: 11.5 }] }).net_profit_cny, null);
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
-  purchase_unit_price_cny: 11.5, warehouse_actual_unit_cost_cny: null }] }).commission_reference_cny, null);
+  purchase_unit_price_cny: 11.5 }] }).latest_cost_cny, 630);
+assert.equal(finance({ sources: [] }).latest_cost_cny, 630);
+assert.equal(finance({ piLines: [{ quantity: 50, estimated_unit_cost_cny: null }] }).latest_cost_cny, null);
+assert.equal(finance({ piLines: [{ quantity: 50, estimated_unit_cost_cny: 0 }] }).latest_cost_cny, 0);
+assert.equal(finance({ piLines: [{ quantity: 40, estimated_unit_cost_cny: 12.5 },
+  { quantity: 10, estimated_unit_cost_cny: 13 }] }).latest_cost_cny, 630);
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
-  purchase_unit_price_cny: -1, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
+  purchase_unit_price_cny: -1 }] }).net_profit_cny, null);
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
-  purchase_unit_price_cny: 11.501, warehouse_actual_unit_cost_cny: 12.5 }] }).net_profit_cny, null);
+  purchase_unit_price_cny: 11.501 }] }).net_profit_cny, null);
 assert.equal(finance({ warehouseExpenses: { packaging_cny: -1, shipping_cny: 0, other_cny: 0 } }).net_profit_cny, null);
 assert.equal(finance({ orderTotalCny: null }).commission_reference_cny, 60);
 assert.equal(finance({ orderTotalCny: null }).net_profit_cny, null);
@@ -89,6 +95,8 @@ assert.equal(evaluatePermission(account("SALES", ["finance.ledger.view"]), "fina
 const ledgerRoute = readFileSync(new URL("../app/api/finance/pi-ledger/route.ts", import.meta.url), "utf8");
 const ledgerView = readFileSync(new URL("../components/pi-finance-ledger.tsx", import.meta.url), "utf8");
 assert.match(ledgerRoute, /kind === "RECEIPT" && \(currency !== order\.currency \|\| applied !== amount\)/);
+assert.match(ledgerRoute, /\.from\("sales_order_items"\)\.select\("sales_order_id,quantity,estimated_unit_cost_cny"\)/);
+assert.match(ledgerRoute, /\.from\("sales_order_items"\)\.select\("quantity,estimated_unit_cost_cny"\)/);
 assert.match(ledgerRoute, /kind === "RECEIPT" && order\.currency === "CNY" && amountCny !== amount/);
 assert.match(ledgerView, /applied_order_amount: kind === "RECEIPT" \? Number\(amount\) : null/);
 assert.match(ledgerView, /amount_cny: kind !== "RECEIPT" \|\| detail\.order\.currency === "CNY" \? Number\(amount\) : Number\(amountCny\)/);

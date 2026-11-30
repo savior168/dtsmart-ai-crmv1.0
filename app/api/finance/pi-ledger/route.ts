@@ -82,10 +82,13 @@ export async function GET(request: NextRequest) {
       const stockRows = orderIds.length ? await readAll<{ id: string; sales_order_id: string }>((offset) => admin
         .from("stock_orders").select("id,sales_order_id").in("sales_order_id", orderIds).order("id").range(offset, offset + 999)) : [];
       const stockIds = stockRows.map((stock) => stock.id);
-      const [lines, warehouseExpenses, financeEntries, settlements, reviews, expenseItems] = await Promise.all([
+      const [lines, piLines, warehouseExpenses, financeEntries, settlements, reviews, expenseItems] = await Promise.all([
         stockIds.length ? readAll<{ id: string; stock_order_id: string; quantity: number; shipped_quantity: number }>((offset) => admin
           .from("stock_order_items").select("id,stock_order_id,quantity,shipped_quantity")
           .in("stock_order_id", stockIds).is("pi_amendment_cancelled_at", null).order("id").range(offset, offset + 999)) : [],
+        orderIds.length ? readAll<{ sales_order_id: string; quantity: number; estimated_unit_cost_cny: number | null }>((offset) => admin
+          .from("sales_order_items").select("sales_order_id,quantity,estimated_unit_cost_cny")
+          .in("sales_order_id", orderIds).is("pi_amendment_cancelled_at", null).order("id").range(offset, offset + 999)) : [],
         stockIds.length ? readAll<{ stock_order_id: string; packaging_cost_cny: number; shipping_expenses_cny: number; procurement_expenses_cny: number }>((offset) => admin
           .from("stock_order_expenses").select("stock_order_id,packaging_cost_cny,shipping_expenses_cny,procurement_expenses_cny")
           .in("stock_order_id", stockIds).order("stock_order_id").range(offset, offset + 999)) : [],
@@ -117,7 +120,7 @@ export async function GET(request: NextRequest) {
       const costSources: PiCostSource[] = [];
       for (let index = 0; index < lineIds.length; index += 50) {
         costSources.push(...await readAll<PiCostSource>((offset) => admin.from("supplier_receipt_allocations")
-          .select("stock_order_item_id,quantity,purchase_unit_price_cny,warehouse_actual_unit_cost_cny")
+          .select("stock_order_item_id,quantity,purchase_unit_price_cny")
           .in("stock_order_item_id", lineIds.slice(index, index + 50)).order("id").range(offset, offset + 999)));
       }
       const canViewNetProfit = hasPermission(account, "finance.net_profit.view");
@@ -134,10 +137,11 @@ export async function GET(request: NextRequest) {
         const financeInput = { orderAmount: Number(order.total_amount),
           orderTotalCny: order.total_cny == null ? null : Number(order.total_cny),
           lines: orderLines.map((line) => ({ id: line.id, quantity: Number(line.quantity) })),
+          piLines: piLines.filter((line) => line.sales_order_id === order.id).map((line) => ({
+            quantity: Number(line.quantity), estimated_unit_cost_cny: line.estimated_unit_cost_cny == null ? null : Number(line.estimated_unit_cost_cny) })),
           sources: costSources.filter((source) => orderLines.some((line) => line.id === source.stock_order_item_id))
             .map((source) => ({ ...source, quantity: Number(source.quantity),
-              purchase_unit_price_cny: Number(source.purchase_unit_price_cny),
-              warehouse_actual_unit_cost_cny: source.warehouse_actual_unit_cost_cny == null ? null : Number(source.warehouse_actual_unit_cost_cny) })),
+              purchase_unit_price_cny: Number(source.purchase_unit_price_cny) })),
           warehouseExpenses: expense ? { packaging_cny: Number(expense.packaging_cost_cny),
             shipping_cny: Number(expense.shipping_expenses_cny), other_cny: Number(expense.procurement_expenses_cny) } : null,
           entries: financeEntries.filter((entry) => entry.sales_order_id === order.id).map((entry) => ({
@@ -196,6 +200,9 @@ export async function GET(request: NextRequest) {
           .select("packaging_cost_cny,shipping_expenses_cny,procurement_expenses_cny")
           .eq("stock_order_id", stockId).maybeSingle(),
       ]) : [{ data: [], error: null }, { data: null, error: null }];
+    const piLines = await readAll<{ quantity: number; estimated_unit_cost_cny: number | null }>((offset) => admin
+      .from("sales_order_items").select("quantity,estimated_unit_cost_cny")
+      .eq("sales_order_id", orderId).is("pi_amendment_cancelled_at", null).order("id").range(offset, offset + 999));
     if (lineError) throw lineError;
     if (expenseError) throw expenseError;
     const lineIds = (stockLines || []).map((line) => line.id);
@@ -203,7 +210,7 @@ export async function GET(request: NextRequest) {
     for (let index = 0; index < lineIds.length; index += 50) {
       sources.push(...await readAll<PiCostSource>((offset) => admin
         .from("supplier_receipt_allocations")
-        .select("stock_order_item_id,quantity,purchase_unit_price_cny,warehouse_actual_unit_cost_cny")
+        .select("stock_order_item_id,quantity,purchase_unit_price_cny")
         .in("stock_order_item_id", lineIds.slice(index, index + 50))
         .order("id").range(offset, offset + 999)));
     }
@@ -221,9 +228,10 @@ export async function GET(request: NextRequest) {
     const summary = summarizePiFinance({
       orderAmount: Number(order.total_amount), orderTotalCny: order.total_cny == null ? null : Number(order.total_cny),
       lines: (stockLines || []).map((line) => ({ id: line.id, quantity: Number(line.quantity) })),
+      piLines: piLines.map((line) => ({ quantity: Number(line.quantity),
+        estimated_unit_cost_cny: line.estimated_unit_cost_cny == null ? null : Number(line.estimated_unit_cost_cny) })),
       sources: sources.map((source) => ({ ...source, quantity: Number(source.quantity),
-        purchase_unit_price_cny: Number(source.purchase_unit_price_cny),
-        warehouse_actual_unit_cost_cny: source.warehouse_actual_unit_cost_cny == null ? null : Number(source.warehouse_actual_unit_cost_cny) })),
+        purchase_unit_price_cny: Number(source.purchase_unit_price_cny) })),
       warehouseExpenses: expenses ? { packaging_cny: Number(expenses.packaging_cost_cny),
         shipping_cny: Number(expenses.shipping_expenses_cny), other_cny: Number(expenses.procurement_expenses_cny) } : null,
       entries: entries.map((entry) => ({ entry_kind: entry.entry_kind, direction: Number(entry.direction),
@@ -252,9 +260,10 @@ export async function GET(request: NextRequest) {
     const reviewedSummary = reviewed ? summarizePiFinance({
       orderAmount: Number(order.total_amount), orderTotalCny: order.total_cny == null ? null : Number(order.total_cny),
       lines: (stockLines || []).map((line) => ({ id: line.id, quantity: Number(line.quantity) })),
+      piLines: piLines.map((line) => ({ quantity: Number(line.quantity),
+        estimated_unit_cost_cny: line.estimated_unit_cost_cny == null ? null : Number(line.estimated_unit_cost_cny) })),
       sources: sources.map((source) => ({ ...source, quantity: Number(source.quantity),
-        purchase_unit_price_cny: Number(source.purchase_unit_price_cny),
-        warehouse_actual_unit_cost_cny: source.warehouse_actual_unit_cost_cny == null ? null : Number(source.warehouse_actual_unit_cost_cny) })),
+        purchase_unit_price_cny: Number(source.purchase_unit_price_cny) })),
       warehouseExpenses: expenses ? { packaging_cny: Number(expenses.packaging_cost_cny),
         shipping_cny: Number(expenses.shipping_expenses_cny), other_cny: Number(expenses.procurement_expenses_cny) } : null,
       entries: entries.map((entry) => ({ entry_kind: entry.entry_kind, direction: Number(entry.direction),
