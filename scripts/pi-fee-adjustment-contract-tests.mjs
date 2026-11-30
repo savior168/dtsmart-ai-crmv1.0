@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const migration = readFileSync(new URL("../supabase/migrations/20261130020625_direct_pi_fee_adjustments.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../supabase/migrations/20261130022729_direct_pi_fee_adjustments.sql", import.meta.url), "utf8");
 const route = readFileSync(new URL("../app/api/orders/[id]/fee-adjustment/route.ts", import.meta.url), "utf8");
 const detail = readFileSync(new URL("../components/order-detail-view.tsx", import.meta.url), "utf8");
 
