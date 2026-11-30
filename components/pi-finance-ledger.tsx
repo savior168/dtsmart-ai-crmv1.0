@@ -7,11 +7,13 @@ import { AppSelect } from "@/components/ui/app-select";
 import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } from "@/lib/reports/date-presets";
+import { SALES_ORDER_STATUS_LABELS, type SalesOrderStatus } from "@/lib/types";
 
 type OrderBase = { id: string; order_number: string; warehouse_reference_number: string | null;
   customer_name_snapshot: string | null; customer_short_name: string; currency: string;
   total_amount: number; total_cny: number | null; confirmed_at: string | null; created_at: string };
 type OrderOption = OrderBase & {
+  status: SalesOrderStatus;
   sales_user_name: string | null; summary: Summary; cost_reviewed: boolean;
   registration_status: "UNREGISTERED" | "PENDING_REVIEW" | "REVIEWED";
   settlement_month: string | null; settlement_updated_at: string | null;
@@ -40,7 +42,12 @@ const monthText = (value: string | null | undefined) => value ? value.slice(2, 7
 const orderMonth = (value: string | null | undefined) => {
   if (!value) return "—";
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit" }).formatToParts(new Date(value));
-  return `${parts.find((part) => part.type === "year")?.value.slice(2)}-${parts.find((part) => part.type === "month")?.value}`;
+  return `${parts.find((part) => part.type === "year")?.value}/${parts.find((part) => part.type === "month")?.value}`;
+};
+const orderDate = (value: string | null | undefined) => {
+  if (!value) return "—";
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(value));
+  return `${parts.find((part) => part.type === "year")?.value}/${parts.find((part) => part.type === "month")?.value}/${parts.find((part) => part.type === "day")?.value}`;
 };
 const piNumber = (order: OrderBase) => order.warehouse_reference_number?.trim() || order.order_number;
 const today = () => {
@@ -56,8 +63,9 @@ export function PiFinanceLedger() {
   const [datePreset, setDatePreset] = useState("");
   const [salesUserId, setSalesUserId] = useState("");
   const [registrationStatus, setRegistrationStatus] = useState("");
+  const [orderStatus, setOrderStatus] = useState("");
   const [salesPeople, setSalesPeople] = useState<Array<{ id: string; name: string; status: string }>>([]);
-  const [filters, setFilters] = useState({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "" });
+  const [filters, setFilters] = useState({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "", orderStatus: "" });
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [canRecord, setCanRecord] = useState(false);
@@ -90,7 +98,7 @@ export function PiFinanceLedger() {
   const loadOrders = useCallback(async (currentFilters: typeof filters, currentPage: number) => {
     const params = new URLSearchParams({ search: currentFilters.search, from: currentFilters.from,
       to: currentFilters.to, sales_user_id: currentFilters.salesUserId,
-      registration_status: currentFilters.registrationStatus, page: String(currentPage) });
+      registration_status: currentFilters.registrationStatus, order_status: currentFilters.orderStatus, page: String(currentPage) });
     const response = await fetch(`/api/finance/pi-ledger?${params}`, { cache: "no-store" });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "PI列表加载失败");
@@ -251,14 +259,14 @@ export function PiFinanceLedger() {
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
         event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo,
-          salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus });
+          salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatus });
         selectOrder("");
       }}>
         <label className="min-w-[220px] flex-1 text-xs font-medium text-slate-600">订单号 / 客户名称 / 公司名称
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索PI订单号、客户或公司名称"
             className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal text-slate-900 focus:border-blue-500 focus:outline-none" />
         </label>
-        <CompactDateRange label="PI确认日期" fromLabel="PI确认开始日期" toLabel="PI确认结束日期"
+        <CompactDateRange label="订单日期" fromLabel="订单开始日期" toLabel="订单结束日期"
           from={confirmedFrom} to={confirmedTo}
           onFromChange={(value) => { setConfirmedFrom(value); setDatePreset(""); }}
           onToChange={(value) => { setConfirmedTo(value); setDatePreset(""); }}
@@ -278,9 +286,16 @@ export function PiFinanceLedger() {
           <option value="">全部登记状态</option><option value="UNREGISTERED">未登记</option>
           <option value="PENDING_REVIEW">已登记待核对</option><option value="REVIEWED">费用已核齐</option>
         </AppSelect>
+        <AppSelect aria-label="PI订单状态" value={orderStatus} onChange={(event) => setOrderStatus(event.target.value)}
+          className="h-10 min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm">
+          <option value="">全部订单状态</option>
+          {(Object.entries(SALES_ORDER_STATUS_LABELS) as Array<[SalesOrderStatus, string]>)
+            .filter(([status]) => status !== "DRAFT" && status !== "CANCELLED")
+            .map(([status, text]) => <option key={status} value={status}>{text}</option>)}
+        </AppSelect>
         <button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
-        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setSalesUserId(""); setRegistrationStatus("");
-          setPage(1); setFilters({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "" }); selectOrder(""); }}
+        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setSalesUserId(""); setRegistrationStatus(""); setOrderStatus("");
+          setPage(1); setFilters({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "", orderStatus: "" }); selectOrder(""); }}
           className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button>
       </form>
       <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
@@ -290,7 +305,7 @@ export function PiFinanceLedger() {
           : orders.length ? <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200">
             <table className="min-w-[1700px] w-full whitespace-nowrap text-right text-xs tabular-nums">
               <thead className="whitespace-nowrap bg-slate-50 text-slate-600"><tr>
-                <th className="px-3 py-2 text-left">订单号</th><th className="px-3 py-2">下单月份</th><th className="px-3 py-2">订单记录日期</th>
+                <th className="px-3 py-2 text-left">订单号</th><th className="px-3 py-2">下单月份</th><th className="px-3 py-2">订单日期</th>
                 <th className="px-3 py-2 text-left">销售人员</th><th className="px-3 py-2 text-left">客户名称</th>
                 <th className="px-3 py-2">PI金额</th><th className="px-3 py-2">实收</th><th className="px-3 py-2">待收</th>
                 <th title="PI有效产品行的最新成本价 × 订单数量汇总" className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
@@ -303,7 +318,7 @@ export function PiFinanceLedger() {
               <tbody className="divide-y divide-slate-100">{orders.map((order) => <tr key={order.id} className={selectedId === order.id ? "bg-blue-50" : "hover:bg-slate-50"}>
                 <td className="px-3 py-2 text-left"><button type="button" onClick={() => selectOrder(order.id)}
                   aria-current={selectedId === order.id ? "true" : undefined} className="font-medium text-blue-700 hover:underline">{piNumber(order)}</button></td>
-                <td className="px-3 py-2">{orderMonth(order.confirmed_at || order.created_at)}</td><td className="px-3 py-2">{orderMonth(order.created_at)}</td>
+                <td className="px-3 py-2">{orderMonth(order.created_at)}</td><td className="px-3 py-2">{orderDate(order.created_at)}</td>
                 <td className="px-3 py-2 text-left">{order.sales_user_name || "—"}</td>
                 <td className="px-3 py-2 text-left" title={order.customer_short_name || undefined}>{order.customer_name_snapshot?.trim() || order.customer_short_name || "—"}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.total_amount).toFixed(2)}</td>
