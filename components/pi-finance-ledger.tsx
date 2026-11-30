@@ -29,6 +29,7 @@ type Summary = { received_order_currency: number; received_cny: number; outstand
   warehouse_expenses_cny: number | null; international_logistics_cny: number;
   finance_other_cny: number; gross_profit_cny: number | null; profit_rate_pct: number | null;
   commission_reference_cny: number | null; net_profit_cny: number | null; net_profit_rate_pct: number | null;
+  settlement_profit_cny: number | null; receipt_difference_cny: number | null;
   calculation_ready: boolean };
 type Detail = { order: OrderBase & { status: string; payment_account_id: string | null }; entries: Entry[];
   settlement_month: string | null; settlement_updated_at: string | null;
@@ -39,6 +40,19 @@ type Detail = { order: OrderBase & { status: string; payment_account_id: string 
 type Kind = Entry["entry_kind"];
 const label: Record<Kind, string> = { RECEIPT: "客户回款", INTERNATIONAL_LOGISTICS: "国际物流费", OTHER_COST: "报销费用" };
 const amountText = (value: number | null) => value === null ? "待核算" : `CNY ${Number(value).toFixed(2)}`;
+const cnyColumnText = (value: number | null) => value === null ? "待核算" : Number(value).toFixed(2);
+const grossPendingText = (order: OrderOption) => {
+  if (!order.summary.calculation_ready) return "待交货/成本";
+  if (order.total_cny === null) return "待汇率";
+  return "待核算";
+};
+const commissionPendingText = (order: OrderOption) => {
+  if (order.summary.outstanding_order_currency > 0) return "待回款";
+  if (order.summary.received_cny <= 0) return "待折算";
+  if (order.summary.gross_profit_cny === null) return grossPendingText(order);
+  if (!order.cost_reviewed) return "待核费";
+  return "待核算";
+};
 const monthText = (value: string | null | undefined) => value ? value.slice(0, 7).replace("-", "/") : "—";
 const orderMonth = (value: string | null | undefined) => {
   if (!value) return "—";
@@ -315,12 +329,12 @@ export function PiFinanceLedger() {
                 <th className="px-3 py-2 text-left">订单号</th><th className="px-3 py-2">下单月份</th><th className="px-3 py-2">订单日期</th>
                 <th className="px-3 py-2 text-left">销售人员</th><th className="px-3 py-2 text-left">客户名称</th>
                 <th className="px-3 py-2">PI金额</th><th className="px-3 py-2">实收</th><th className="px-3 py-2">待收</th>
-                <th title="PI有效产品行的最新成本价 × 订单数量汇总；金额以 CNY 显示" className="px-3 py-2">销售成本</th><th className="px-3 py-2">包装费</th>
-                <th className="px-3 py-2">仓库其他费</th><th className="px-3 py-2">国际物流费</th><th className="px-3 py-2">报销费用</th>
-                {canViewNetProfit ? <th title="仓库登记的各回货来源采购价 × 对应数量汇总；金额以 CNY 显示" className="px-3 py-2">采购成本</th> : null}
+                <th title="PI有效产品行的最新成本价 × 订单数量汇总" className="px-3 py-2">销售成本 CNY</th><th className="px-3 py-2">包装费 CNY</th>
+                <th className="px-3 py-2">仓库其他费 CNY</th><th className="px-3 py-2">国际物流费 CNY</th><th className="px-3 py-2">报销费用 CNY</th>
+                {canViewNetProfit ? <th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY</th> : null}
                 <th className="px-3 py-2">毛利润（率）</th>
                 {canViewNetProfit ? <th className="px-3 py-2">纯利润（率）</th> : null}
-                <th className="px-3 py-2">应计提成金额</th><th className="px-3 py-2">结算月份</th>
+                <th className="px-3 py-2">应计提成金额 CNY</th><th className="px-3 py-2">结算月份</th>
                 <th className="sticky right-0 bg-slate-50 px-3 py-2 text-center">操作</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">{orders.map((order) => <tr key={order.id} className={selectedId === order.id ? "bg-blue-50" : "hover:bg-slate-50"}>
@@ -333,22 +347,24 @@ export function PiFinanceLedger() {
                 <td className="px-3 py-2">{order.currency} {Number(order.total_amount).toFixed(2)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.received_order_currency).toFixed(2)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.outstanding_order_currency).toFixed(2)}</td>
-                <td className="px-3 py-2">{amountText(order.summary.latest_cost_cny)}</td>
-                <td className="px-3 py-2">{order.warehouse_costs ? amountText(order.warehouse_costs.packaging_cny) : "待核算"}</td>
+                <td className="px-3 py-2">{cnyColumnText(order.summary.latest_cost_cny)}</td>
+                <td className="px-3 py-2">{order.warehouse_costs ? cnyColumnText(order.warehouse_costs.packaging_cny) : "待核算"}</td>
                 <td className="px-3 py-2" title={order.warehouse_costs ? [
                   `出货费用 CNY ${Number(order.warehouse_costs.shipping_cny).toFixed(2)}`,
                   `其他费用 CNY ${Number(order.warehouse_costs.other_cny).toFixed(2)}`,
                   ...order.warehouse_costs.items.map((item) => `${item.name || item.type} CNY ${Number(item.amount_cny).toFixed(2)}`),
-                ].join("\n") : undefined}>{order.warehouse_costs ? amountText(order.warehouse_costs.shipping_cny + order.warehouse_costs.other_cny) : "待核算"}</td>
-                <td className="px-3 py-2">CNY {Number(order.summary.international_logistics_cny).toFixed(2)}</td>
-                <td className="px-3 py-2">CNY {Number(order.summary.finance_other_cny).toFixed(2)}</td>
-                {canViewNetProfit ? <td className="px-3 py-2">{amountText(order.summary.actual_purchase_cost_cny)}</td> : null}
-                <td className="px-3 py-2">{amountText(order.summary.gross_profit_cny)}{order.summary.profit_rate_pct !== null
-                  ? <span className="ml-1 text-slate-500">· {Number(order.summary.profit_rate_pct).toFixed(2)}%</span> : null}</td>
+                ].join("\n") : undefined}>{order.warehouse_costs ? cnyColumnText(order.warehouse_costs.shipping_cny + order.warehouse_costs.other_cny) : "待核算"}</td>
+                <td className="px-3 py-2">{Number(order.summary.international_logistics_cny).toFixed(2)}</td>
+                <td className="px-3 py-2">{Number(order.summary.finance_other_cny).toFixed(2)}</td>
+                {canViewNetProfit ? <td className="px-3 py-2">{cnyColumnText(order.summary.actual_purchase_cost_cny)}</td> : null}
+                <td className="px-3 py-2" title={order.summary.gross_profit_cny === null ? "毛利润按 PI 销售额核算，待交货、成本或汇率补齐" : "毛利润按 PI 销售额减销售成本及费用核算；未核费时为暂估"}>{order.summary.gross_profit_cny === null ? grossPendingText(order) : amountText(order.summary.gross_profit_cny)}{order.summary.profit_rate_pct !== null
+                  ? <span className="ml-1 text-slate-500">· {Number(order.summary.profit_rate_pct).toFixed(2)}%</span> : null}{order.summary.gross_profit_cny !== null && !order.cost_reviewed
+                    ? <span className="ml-1 text-[11px] text-amber-700">暂估</span> : null}</td>
                 {canViewNetProfit ? <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}{order.summary.net_profit_rate_pct !== null
                   ? <span className="ml-1 text-slate-500">· {Number(order.summary.net_profit_rate_pct).toFixed(2)}%</span> : null}{order.summary.net_profit_cny !== null && !order.cost_reviewed
                     ? <span className="ml-1 text-[11px] text-amber-700">暂估</span> : null}</td> : null}
-                <td className="px-3 py-2">{amountText(order.summary.commission_reference_cny)}</td>
+                <td className="px-3 py-2" title={order.summary.commission_reference_cny === null ? "应计提成金额默认等于毛利润，足额回款及费用核齐后才可计提" : undefined}>
+                  {order.summary.commission_reference_cny === null ? commissionPendingText(order) : cnyColumnText(order.summary.commission_reference_cny)}</td>
                 <td className="px-3 py-2">{monthText(order.settlement_month)}</td>
                 <td className={`sticky right-0 px-3 py-2 text-center ${selectedId === order.id ? "bg-blue-50" : "bg-white"}`}>
                   <button type="button" onClick={() => selectOrder(order.id)} className="whitespace-nowrap font-medium text-blue-700 hover:underline">
@@ -380,9 +396,12 @@ export function PiFinanceLedger() {
           <div className="rounded-lg bg-slate-50 p-3">PI金额<br/><b>{detail.order.currency} {Number(detail.order.total_amount).toFixed(2)}</b></div>
           <div className="rounded-lg bg-blue-50 p-3">累计回款<br/><b>{detail.order.currency} {Number(detail.summary.received_order_currency).toFixed(2)}</b></div>
           <div className="rounded-lg bg-amber-50 p-3">待收金额<br/><b>{detail.order.currency} {Number(detail.summary.outstanding_order_currency).toFixed(2)}</b></div>
-          <div className="rounded-lg bg-emerald-50 p-3">应计提成金额<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">已收款－最新成本－费用；非最终提成</small></div>
+          <div className="rounded-lg bg-emerald-50 p-3">应计提成金额<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">等于订单毛利润；足额回款、费用核齐后可计提</small></div>
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+          <span>订单毛利润 {amountText(detail.summary.gross_profit_cny)}{detail.summary.profit_rate_pct !== null ? ` · ${Number(detail.summary.profit_rate_pct).toFixed(2)}%` : ""}{detail.summary.gross_profit_cny !== null && !detail.cost_review.reviewed ? " 暂估" : ""}</span>
+          <span title="实收折算人民币减 PI 销售额折算人民币；可能含汇率、手续费、折让或超收，不等同于汇兑损益">实收与 PI 差额 {amountText(detail.summary.receipt_difference_cny)}</span>
+          <span title="足额回款且费用核齐后，按实收人民币减销售成本及费用核算">回款结算收益 {amountText(detail.summary.settlement_profit_cny)}</span>
           <span title="按PI有效产品行的最新成本价乘以订单数量汇总">销售成本 {amountText(detail.summary.latest_cost_cny)}</span>
           <span>仓库费用 {amountText(detail.summary.warehouse_expenses_cny)}</span>
           <span>国际物流 CNY {Number(detail.summary.international_logistics_cny).toFixed(2)}</span>

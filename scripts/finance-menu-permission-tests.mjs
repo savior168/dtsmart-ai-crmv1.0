@@ -60,9 +60,9 @@ assert.match(ledgerView, /detail\.can_view_net_profit \? <>[\s\S]*?采购成本[
 const ledgerHead = ledgerView.match(/<table className="min-w-\[1700px\][\s\S]*?<thead[^>]*>([\s\S]*?)<\/thead>/)?.[1];
 assert.ok(ledgerHead, "ledger table header");
 assert.deepEqual([...ledgerHead.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((match) => match[1]), [
-  "订单号", "下单月份", "订单日期", "销售人员", "客户名称", "PI金额", "实收", "待收", "销售成本", "包装费",
-  "仓库其他费", "国际物流费", "报销费用", "采购成本", "毛利润（率）",
-  "纯利润（率）", "应计提成金额", "结算月份", "操作",
+  "订单号", "下单月份", "订单日期", "销售人员", "客户名称", "PI金额", "实收", "待收", "销售成本 CNY", "包装费 CNY",
+  "仓库其他费 CNY", "国际物流费 CNY", "报销费用 CNY", "采购成本 CNY", "毛利润（率）",
+  "纯利润（率）", "应计提成金额 CNY", "结算月份", "操作",
 ]);
 assert.match(ledgerView, /title=\{order\.warehouse_costs \? \[/);
 assert.match(ledgerView, /aria-label="登记核对状态"/);
