@@ -309,7 +309,9 @@ export function PiFinanceLedger() {
                   {order.customer_name_snapshot?.trim() && order.customer_short_name && order.customer_name_snapshot.trim() !== order.customer_short_name
                     ? <span className="block text-[11px] text-slate-500">{order.customer_short_name}</span> : null}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.total_amount).toFixed(2)}</td>
+                <td className="px-3 py-2">{amountText(order.total_cny)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.received_order_currency).toFixed(2)}</td>
+                <td className="px-3 py-2">CNY {Number(order.summary.received_cny).toFixed(2)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.outstanding_order_currency).toFixed(2)}</td>
                 <td className="px-3 py-2">{amountText(order.summary.latest_cost_cny)}</td>
                 <td className="px-3 py-2">{order.warehouse_costs ? amountText(order.warehouse_costs.packaging_cny) : "待核算"}</td>
