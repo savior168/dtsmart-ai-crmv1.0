@@ -288,7 +288,7 @@ export function PiFinanceLedger() {
           {total > 20 ? <span className="text-xs text-slate-500">第 {page} / {Math.ceil(total / 20)} 页</span> : null}</div>
         {ordersLoading ? <p role="status" className="py-4 text-slate-500">正在查找PI…</p>
           : orders.length ? <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200">
-            <table className="min-w-[1700px] w-full text-right text-xs tabular-nums">
+            <table className="min-w-[1700px] w-full whitespace-nowrap text-right text-xs tabular-nums">
               <thead className="whitespace-nowrap bg-slate-50 text-slate-600"><tr>
                 <th className="px-3 py-2 text-left">订单号</th><th className="px-3 py-2">下单月份</th><th className="px-3 py-2">订单记录日期</th>
                 <th className="px-3 py-2 text-left">销售人员</th><th className="px-3 py-2 text-left">客户名称</th>
@@ -305,13 +305,9 @@ export function PiFinanceLedger() {
                   aria-current={selectedId === order.id ? "true" : undefined} className="font-medium text-blue-700 hover:underline">{piNumber(order)}</button></td>
                 <td className="px-3 py-2">{orderMonth(order.confirmed_at || order.created_at)}</td><td className="px-3 py-2">{orderMonth(order.created_at)}</td>
                 <td className="px-3 py-2 text-left">{order.sales_user_name || "—"}</td>
-                <td className="px-3 py-2 text-left">{order.customer_name_snapshot?.trim() || order.customer_short_name || "—"}
-                  {order.customer_name_snapshot?.trim() && order.customer_short_name && order.customer_name_snapshot.trim() !== order.customer_short_name
-                    ? <span className="block text-[11px] text-slate-500">{order.customer_short_name}</span> : null}</td>
+                <td className="px-3 py-2 text-left" title={order.customer_short_name || undefined}>{order.customer_name_snapshot?.trim() || order.customer_short_name || "—"}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.total_amount).toFixed(2)}</td>
-                <td className="px-3 py-2">{amountText(order.total_cny)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.received_order_currency).toFixed(2)}</td>
-                <td className="px-3 py-2">CNY {Number(order.summary.received_cny).toFixed(2)}</td>
                 <td className="px-3 py-2">{order.currency} {Number(order.summary.outstanding_order_currency).toFixed(2)}</td>
                 <td className="px-3 py-2">{amountText(order.summary.latest_cost_cny)}</td>
                 <td className="px-3 py-2">{order.warehouse_costs ? amountText(order.warehouse_costs.packaging_cny) : "待核算"}</td>
@@ -326,7 +322,7 @@ export function PiFinanceLedger() {
                 <td className="px-3 py-2">{order.summary.profit_rate_pct === null ? "待核算" : `${Number(order.summary.profit_rate_pct).toFixed(2)}%`}</td>
                 {canViewNetProfit ? <><td className="px-3 py-2">{amountText(order.summary.actual_purchase_cost_cny)}</td>
                   <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}{order.summary.net_profit_cny !== null && !order.cost_reviewed
-                    ? <span className="block text-[11px] text-slate-500">暂估</span> : null}</td></> : null}
+                    ? <span className="ml-1 text-[11px] text-slate-500">（暂估）</span> : null}</td></> : null}
                 <td className="px-3 py-2">{monthText(order.settlement_month)}</td>
                 <td className={`sticky right-0 px-3 py-2 text-center ${selectedId === order.id ? "bg-blue-50" : "bg-white"}`}>
                   <button type="button" onClick={() => selectOrder(order.id)} className="whitespace-nowrap font-medium text-blue-700 hover:underline">

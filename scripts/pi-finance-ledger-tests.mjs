@@ -96,6 +96,9 @@ assert.match(ledgerRoute, /kind !== "RECEIPT" && \(currency !== "CNY" \|\| amoun
 assert.match(ledgerView, /currency: kind === "RECEIPT" \? detail\.order\.currency : "CNY"/);
 assert.match(ledgerView, /<th className="px-3 py-2">PI金额<\/th><th className="px-3 py-2">实收<\/th><th className="px-3 py-2">待收<\/th>/);
 assert.doesNotMatch(ledgerView, /<th[^>]*>PI销售额 CNY<\/th>|<th[^>]*>实收 CNY<\/th>/);
+assert.doesNotMatch(ledgerView, /<td className="px-3 py-2">\{amountText\(order\.total_cny\)\}<\/td>/);
+assert.doesNotMatch(ledgerView, /<td className="px-3 py-2">CNY \{Number\(order\.summary\.received_cny\)\.toFixed\(2\)\}<\/td>/);
+assert.match(ledgerView, /<table className="min-w-\[1700px\] w-full whitespace-nowrap/);
 assert.match(ledgerView, /order\.currency\} \{Number\(order\.summary\.received_order_currency\)\.toFixed\(2\)\}/);
 assert.match(ledgerView, /销售成本 CNY/);
 assert.match(ledgerView, /canViewNetProfit \? <><th title="仓库登记的各回货来源采购价 × 对应数量汇总" className="px-3 py-2">采购成本 CNY/);
