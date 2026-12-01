@@ -157,6 +157,10 @@ const currencyMigration = readFileSync(new URL("../supabase/migrations/202612010
 assert.match(currencyMigration, /alter column amount_cny drop not null/);
 assert.match(currencyMigration, /pi_finance_entry_cny_presence/);
 assert.match(currencyMigration, /pi_finance_commission_adjustments/);
+const fxGuardMigration = readFileSync(new URL("../supabase/migrations/20261201033747_pi_receipt_fx_integrity_guard.sql", import.meta.url), "utf8");
+assert.match(fxGuardMigration, /receipt_fx_cny_per_unit is not null and amount_cny is not null/);
+assert.match(fxGuardMigration, /amount_cny = round\(amount \* receipt_fx_cny_per_unit, 2\)/);
+assert.match(ledgerRoute, /sourceChunks, entries, accounts, policyResult, reviewHash, reviewResult, settlementResult, commissionResult\] = await Promise\.all/);
 assert.match(ledgerView, /currency: kind === "RECEIPT" \? detail\.order\.currency : "CNY"/);
 assert.match(ledgerView, /<th className="px-3 py-2">PI金额<\/th><th className="px-3 py-2">实收<\/th><th className="px-3 py-2">待收<\/th>/);
 assert.doesNotMatch(ledgerView, /<th[^>]*>PI销售额 CNY<\/th>|<th[^>]*>实收 CNY<\/th>/);
