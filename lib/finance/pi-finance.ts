@@ -1,7 +1,7 @@
 export type PiFinanceEntry = {
   entry_kind: "RECEIPT" | "INTERNATIONAL_LOGISTICS" | "OTHER_COST";
   direction: number;
-  amount_cny: number;
+  amount_cny: number | null;
   applied_order_amount: number | null;
 };
 
@@ -36,11 +36,14 @@ export function summarizePiFinance(input: {
   const amount = (value: number) => cents(value) / 100;
   const receiptEntries = input.entries.filter((entry) => entry.entry_kind === "RECEIPT");
   const receiptApplied = receiptEntries.reduce((sum, entry) => sum + cents(entry.direction * Number(entry.applied_order_amount || 0)), 0) / 100;
-  const receiptCny = receiptEntries.reduce((sum, entry) => sum + cents(entry.direction * entry.amount_cny), 0) / 100;
+  const unconvertedReceiptCents = receiptEntries.filter((entry) => entry.amount_cny === null)
+    .reduce((sum, entry) => sum + cents(entry.direction * Number(entry.applied_order_amount || 0)), 0);
+  const receiptCny = unconvertedReceiptCents !== 0 ? null
+    : receiptEntries.reduce((sum, entry) => sum + cents(entry.direction * entry.amount_cny!), 0) / 100;
   const logistics = input.entries.filter((entry) => entry.entry_kind === "INTERNATIONAL_LOGISTICS")
-    .reduce((sum, entry) => sum + cents(entry.direction * entry.amount_cny), 0) / 100;
+    .reduce((sum, entry) => sum + cents(entry.direction * entry.amount_cny!), 0) / 100;
   const financeOther = input.entries.filter((entry) => entry.entry_kind === "OTHER_COST")
-    .reduce((sum, entry) => sum + cents(entry.direction * entry.amount_cny), 0) / 100;
+    .reduce((sum, entry) => sum + cents(entry.direction * entry.amount_cny!), 0) / 100;
   const due = amount(input.orderAmount - receiptApplied);
   let latestCents = 0;
   let purchaseCents = 0;
@@ -79,8 +82,8 @@ export function summarizePiFinance(input: {
   const canFinalize = costReady && salesCents !== null;
   const grossReady = input.allShipped && latestComplete && salesCents !== null && expenseCents !== null;
   const grossCents = grossReady ? salesCents! - latestCents - expenseCents! : null;
-  const settlementReady = grossReady && sourceComplete && input.costsReviewed === true && due <= 0 && receiptCny > 0;
-  const settlementCents = settlementReady ? cents(receiptCny) - latestCents - expenseCents! : null;
+  const settlementReady = grossReady && sourceComplete && input.costsReviewed === true && due <= 0;
+  const settlementCents = settlementReady && receiptCny !== null && receiptCny > 0 ? cents(receiptCny) - latestCents - expenseCents! : null;
   const netCents = canFinalize && expenseCents !== null ? salesCents! - purchaseCents - expenseCents : null;
   return {
     received_order_currency: receiptApplied,
@@ -95,7 +98,7 @@ export function summarizePiFinance(input: {
     profit_rate_pct: grossCents === null ? null : grossCents / salesCents! * 100,
     commission_reference_cny: settlementReady ? grossCents! / 100 : null,
     settlement_profit_cny: settlementCents === null ? null : settlementCents / 100,
-    receipt_difference_cny: salesCents === null || due > 0 || receiptCny <= 0 ? null : (cents(receiptCny) - salesCents) / 100,
+    receipt_difference_cny: salesCents === null || due > 0 || receiptCny === null || receiptCny <= 0 ? null : (cents(receiptCny) - salesCents) / 100,
     net_profit_cny: netCents === null ? null : netCents / 100,
     net_profit_rate_pct: netCents === null ? null : netCents / salesCents! * 100,
     calculation_ready: costReady && latestComplete,

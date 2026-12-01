@@ -131,7 +131,7 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "finance.ledger.view", label: "订单核算", group: "财务管理", description: "查看PI回款、财务费用和最新成本口径应计提成金额；纯利另行授权", kind: "PAGE" },
   { code: "finance.ledger.data_all", label: "查看全部PI订单核算", group: "财务管理", description: "查看全部PI的回款、费用汇总与流水，并按所属销售员筛选；未授权时仅查看本人负责的PI", kind: "DATA" },
   { code: "finance.receipts.manage", label: "登记客户回款", group: "财务管理", description: "登记多次客户回款及冲正流水", kind: "ACTION" },
-  { code: "finance.expenses.manage", label: "登记财务费用", group: "财务管理", description: "登记实际国际物流和其他财务费用及冲正流水", kind: "ACTION" },
+  { code: "finance.expenses.manage", label: "登记财务费用与调整提成", group: "财务管理", description: "登记国际物流、报销费用与冲正流水，并留痕调整应计提成金额", kind: "ACTION" },
   { code: "finance.net_profit.view", label: "查看实际纯利", group: "财务管理", description: "查看按实际采购成本及整单费用核算的纯利；默认仅管理员，可单独授权", kind: "DATA" },
   { code: "pi.rates.view", label: "汇率设置", group: "财务管理", description: "查看PI参考汇率和业务汇率规则", kind: "PAGE" },
   { code: "pi.rates.manage", label: "维护汇率规则", group: "财务管理", description: "维护PI业务汇率规则和手工参考价", kind: "ACTION" },

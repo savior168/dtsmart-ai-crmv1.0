@@ -33,6 +33,18 @@ assert.equal(piFinanceMonth("2026-11-30T15:59:59Z"), "2026-11");
 assert.equal(piFinanceMonth("2026-11-30T16:00:00Z"), "2026-12");
 assert.equal(complete.received_order_currency, 1000);
 assert.equal(complete.received_cny, 970);
+const foreignWithoutSettlement = finance({ entries: [
+  { entry_kind: "RECEIPT", direction: 1, amount_cny: null, applied_order_amount: 1000 },
+] });
+assert.equal(foreignWithoutSettlement.received_order_currency, 1000);
+assert.equal(foreignWithoutSettlement.received_cny, null);
+assert.equal(foreignWithoutSettlement.outstanding_order_currency, 0);
+assert.equal(foreignWithoutSettlement.receipt_difference_cny, null);
+assert.equal(foreignWithoutSettlement.settlement_profit_cny, null);
+assert.equal(finance({ entries: [
+  { entry_kind: "RECEIPT", direction: 1, amount_cny: null, applied_order_amount: 1000 },
+  { entry_kind: "RECEIPT", direction: -1, amount_cny: null, applied_order_amount: 1000 },
+] }).received_cny, 0);
 assert.equal(complete.outstanding_order_currency, 0);
 assert.equal(complete.latest_cost_cny, 630);
 assert.equal(complete.actual_purchase_cost_cny, 580);
@@ -128,8 +140,17 @@ assert.match(ledgerRoute, /\.from\("sales_order_items"\)\.select\("sales_order_i
 assert.match(ledgerRoute, /\.from\("sales_order_items"\)\.select\("quantity,estimated_unit_cost_cny"\)/);
 assert.match(ledgerRoute, /kind === "RECEIPT" && order\.currency === "CNY" && amountCny !== amount/);
 assert.match(ledgerView, /applied_order_amount: kind === "RECEIPT" \? Number\(amount\) : null/);
-assert.match(ledgerView, /amount_cny: kind !== "RECEIPT" \|\| detail\.order\.currency === "CNY" \? Number\(amount\) : Number\(amountCny\)/);
-assert.match(ledgerRoute, /kind !== "RECEIPT" && \(currency !== "CNY" \|\| amountCny !== amount\)/);
+assert.match(ledgerView, /amount_cny: kind === "RECEIPT" && detail\.order\.currency !== "CNY" \? null : Number\(amount\)/);
+assert.match(ledgerRoute, /kind === "RECEIPT" && order\.currency !== "CNY" && amountCny !== null/);
+assert.match(ledgerRoute, /kind !== "RECEIPT" && \(currency !== "CNY" \|\| !money\(amountCny\) \|\| amountCny !== amount\)/);
+assert.doesNotMatch(ledgerView, /折算人民币金额（CNY）<input/);
+assert.match(ledgerRoute, /"ADJUST_COMMISSION"/);
+assert.match(ledgerRoute, /review\?\.snapshot_hash !== currentHash/);
+assert.match(ledgerView, /调整应计提成金额/);
+const currencyMigration = readFileSync(new URL("../supabase/migrations/20261201032036_pi_foreign_receipts_original_currency.sql", import.meta.url), "utf8");
+assert.match(currencyMigration, /alter column amount_cny drop not null/);
+assert.match(currencyMigration, /pi_finance_entry_cny_presence/);
+assert.match(currencyMigration, /pi_finance_commission_adjustments/);
 assert.match(ledgerView, /currency: kind === "RECEIPT" \? detail\.order\.currency : "CNY"/);
 assert.match(ledgerView, /<th className="px-3 py-2">PI金额<\/th><th className="px-3 py-2">实收<\/th><th className="px-3 py-2">待收<\/th>/);
 assert.doesNotMatch(ledgerView, /<th[^>]*>PI销售额 CNY<\/th>|<th[^>]*>实收 CNY<\/th>/);

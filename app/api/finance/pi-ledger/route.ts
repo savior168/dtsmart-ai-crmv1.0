@@ -15,6 +15,7 @@ const settlementMonth = /^\d{4}-(0[1-9]|1[0-2])$/;
 const money = (value: unknown) => typeof value === "number" && Number.isFinite(value)
   && value > 0 && value <= 99999999999999.99
   && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+const nonNegativeMoney = (value: unknown) => value === 0 || money(value);
 
 async function insertEntry(admin: ReturnType<typeof createAdminClient>, row: Record<string, unknown>) {
   const { data, error } = await admin.from("pi_finance_entries").insert(row).select("id").single();
@@ -29,7 +30,7 @@ async function insertEntry(admin: ReturnType<typeof createAdminClient>, row: Rec
     && saved.entry_date === row.entry_date && saved.currency === row.currency
     && saved.reverses_entry_id === (row.reverses_entry_id ?? null)
     && Number(saved.amount) === Number(row.amount)
-    && Number(saved.amount_cny) === Number(row.amount_cny)
+    && (saved.amount_cny == null ? null : Number(saved.amount_cny)) === (row.amount_cny ?? null)
     && Number(saved.applied_order_amount || 0) === Number(row.applied_order_amount || 0)
     && saved.payment_account_id === (row.payment_account_id ?? null)
     && saved.reference_number === (row.reference_number ?? null)
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest) {
       const stockRows = orderIds.length ? await readAll<{ id: string; sales_order_id: string }>((offset) => admin
         .from("stock_orders").select("id,sales_order_id").in("sales_order_id", orderIds).order("id").range(offset, offset + 999)) : [];
       const stockIds = stockRows.map((stock) => stock.id);
-      const [lines, piLines, warehouseExpenses, financeEntries, settlements, reviews, expenseItems] = await Promise.all([
+      const [lines, piLines, warehouseExpenses, financeEntries, settlements, reviews, expenseItems, commissionAdjustments] = await Promise.all([
         stockIds.length ? readAll<{ id: string; stock_order_id: string; quantity: number; shipped_quantity: number }>((offset) => admin
           .from("stock_order_items").select("id,stock_order_id,quantity,shipped_quantity")
           .in("stock_order_id", stockIds).is("pi_amendment_cancelled_at", null).order("id").range(offset, offset + 999)) : [],
@@ -106,6 +107,10 @@ export async function GET(request: NextRequest) {
         stockIds.length ? readAll<{ id: string; stock_order_id: string; expense_type: string; amount_cny: number; expense_item: string | null }>((offset) => admin
           .from("stock_order_expense_entries").select("id,stock_order_id,expense_type,amount_cny,expense_item")
           .in("stock_order_id", stockIds).order("id").range(offset, offset + 999)) : [],
+        orderIds.length ? readAll<{ sales_order_id: string; snapshot_hash: string; amount_cny: number }>((offset) => admin
+          .from("pi_finance_commission_adjustments").select("sales_order_id,snapshot_hash,amount_cny")
+          .in("sales_order_id", orderIds).order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(offset, offset + 999)) : [],
       ]);
       const expenseCorrections: Array<{ entry_id: string; revised_cny: number; expense_item: string | null }> = [];
       for (let index = 0; index < expenseItems.length; index += 50) {
@@ -117,6 +122,8 @@ export async function GET(request: NextRequest) {
       for (const item of expenseCorrections) if (!latestCorrection.has(item.entry_id)) latestCorrection.set(item.entry_id, item);
       const latestReview = new Map<string, string>();
       for (const item of reviews) if (!latestReview.has(item.sales_order_id)) latestReview.set(item.sales_order_id, item.snapshot_hash);
+      const latestCommission = new Map<string, typeof commissionAdjustments[number]>();
+      for (const item of commissionAdjustments) if (!latestCommission.has(item.sales_order_id)) latestCommission.set(item.sales_order_id, item);
       const lineIds = lines.map((line) => line.id);
       const costSources: PiCostSource[] = [];
       for (let index = 0; index < lineIds.length; index += 50) {
@@ -146,7 +153,7 @@ export async function GET(request: NextRequest) {
           warehouseExpenses: expense ? { packaging_cny: Number(expense.packaging_cost_cny),
             shipping_cny: Number(expense.shipping_expenses_cny), other_cny: Number(expense.procurement_expenses_cny) } : null,
           entries: financeEntries.filter((entry) => entry.sales_order_id === order.id).map((entry) => ({
-            entry_kind: entry.entry_kind, direction: Number(entry.direction), amount_cny: Number(entry.amount_cny),
+            entry_kind: entry.entry_kind, direction: Number(entry.direction), amount_cny: entry.amount_cny == null ? null : Number(entry.amount_cny),
             applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
           allShipped: Boolean(orderLines.length && orderLines.every((line) => Number(line.shipped_quantity) >= Number(line.quantity))),
         };
@@ -157,6 +164,9 @@ export async function GET(request: NextRequest) {
           if (currentHash === latestReview.get(order.id)) {
             costReviewed = true;
             summary = summarizePiFinance({ ...financeInput, costsReviewed: true });
+            const adjustment = latestCommission.get(order.id);
+            if (summary.commission_reference_cny !== null && adjustment?.snapshot_hash === currentHash)
+              summary.commission_reference_cny = Number(adjustment.amount_cny);
           }
         }
         const stockExpenseItems = expenseItems.filter((item) => item.stock_order_id === stockId && item.expense_type === "OTHER")
@@ -237,7 +247,7 @@ export async function GET(request: NextRequest) {
       warehouseExpenses: expenses ? { packaging_cny: Number(expenses.packaging_cost_cny),
         shipping_cny: Number(expenses.shipping_expenses_cny), other_cny: Number(expenses.procurement_expenses_cny) } : null,
       entries: entries.map((entry) => ({ entry_kind: entry.entry_kind, direction: Number(entry.direction),
-        amount_cny: Number(entry.amount_cny), applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
+        amount_cny: entry.amount_cny == null ? null : Number(entry.amount_cny), applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
       allShipped: Boolean(stockLines?.length && stockLines.every((line) => Number(line.shipped_quantity) >= Number(line.quantity))),
     });
     const canViewNetProfit = hasPermission(account, "finance.net_profit.view");
@@ -259,6 +269,10 @@ export async function GET(request: NextRequest) {
       .select("settlement_month,updated_at").eq("sales_order_id", orderId).maybeSingle();
     if (settlementError) throw settlementError;
     const reviewed = latestReview?.snapshot_hash === reviewHash;
+    const { data: commissionAdjustment, error: commissionError } = await admin.from("pi_finance_commission_adjustments")
+      .select("snapshot_hash,amount_cny,reason,created_at")
+      .eq("sales_order_id", orderId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (commissionError) throw commissionError;
     const reviewedSummary = reviewed ? summarizePiFinance({
       orderAmount: Number(order.total_amount), orderTotalCny: order.total_cny == null ? null : Number(order.total_cny),
       lines: (stockLines || []).map((line) => ({ id: line.id, quantity: Number(line.quantity) })),
@@ -269,11 +283,14 @@ export async function GET(request: NextRequest) {
       warehouseExpenses: expenses ? { packaging_cny: Number(expenses.packaging_cost_cny),
         shipping_cny: Number(expenses.shipping_expenses_cny), other_cny: Number(expenses.procurement_expenses_cny) } : null,
       entries: entries.map((entry) => ({ entry_kind: entry.entry_kind, direction: Number(entry.direction),
-        amount_cny: Number(entry.amount_cny), applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
+        amount_cny: entry.amount_cny == null ? null : Number(entry.amount_cny), applied_order_amount: entry.applied_order_amount == null ? null : Number(entry.applied_order_amount) })),
       allShipped: Boolean(stockLines?.length && stockLines.every((line) => Number(line.shipped_quantity) >= Number(line.quantity))),
       costsReviewed: true,
     }) : summary;
+    const activeAdjustment = reviewedSummary.commission_reference_cny !== null && commissionAdjustment?.snapshot_hash === reviewHash
+      ? commissionAdjustment : null;
     return NextResponse.json({ order, entries, payment_accounts: accounts?.data || [], payment_status: paymentStatus,
+      commission_adjustment: activeAdjustment,
       settlement_month: settlement?.settlement_month?.slice(0, 7) || piFinanceMonth(order.confirmed_at || order.created_at),
       settlement_updated_at: settlement?.updated_at || null,
       cost_review: { reviewed,
@@ -281,6 +298,7 @@ export async function GET(request: NextRequest) {
         reviewed_at: reviewed ? latestReview.reviewed_at : null },
       summary: {
       ...reviewedSummary,
+      commission_reference_cny: activeAdjustment ? Number(activeAdjustment.amount_cny) : reviewedSummary.commission_reference_cny,
       actual_purchase_cost_cny: canViewNetProfit ? reviewedSummary.actual_purchase_cost_cny : null,
       net_profit_cny: canViewNetProfit ? reviewedSummary.net_profit_cny : null,
       net_profit_rate_pct: canViewNetProfit ? reviewedSummary.net_profit_rate_pct : null,
@@ -297,9 +315,41 @@ export async function POST(request: NextRequest) {
   try {
     await requirePermission("finance.ledger.view");
     const body = await request.json() as Record<string, unknown>;
-    if (body.action !== "REVERSE" && body.action !== "RECORD" && body.action !== "CONFIRM_COSTS" && body.action !== "SET_SETTLEMENT_MONTH") throw new Error("流水操作类型无效");
+    if (body.action !== "REVERSE" && body.action !== "RECORD" && body.action !== "CONFIRM_COSTS" && body.action !== "SET_SETTLEMENT_MONTH" && body.action !== "ADJUST_COMMISSION") throw new Error("流水操作类型无效");
     const action = body.action;
     const admin = createAdminClient();
+    if (action === "ADJUST_COMMISSION") {
+      const { account } = await requirePermission("finance.expenses.manage");
+      const orderId = String(body.sales_order_id || "");
+      const expectedHash = String(body.expected_snapshot_hash || "");
+      const reason = String(body.reason || "").trim();
+      const adjustmentAmount = body.amount_cny;
+      if (!uuid.test(orderId) || !/^[0-9a-f]{64}$/.test(expectedHash)
+        || !nonNegativeMoney(adjustmentAmount) || reason.length < 2 || reason.length > 500)
+        throw new Error("请填写有效的提成金额和调整原因");
+      const { data: order, error: orderError } = await admin.from("sales_orders")
+        .select("id,status,sales_user_id,total_amount").eq("id", orderId).maybeSingle();
+      if (orderError) throw orderError;
+      if (!order || order.status === "DRAFT" || order.status === "CANCELLED") throw new Error("PI不存在或不可调整提成");
+      if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
+      const currentHash = await loadPiCostReviewHash(admin, orderId);
+      if (currentHash !== expectedHash) throw new Error("PI或费用数据已更新，请刷新后重试");
+      const { data: review, error: reviewError } = await admin.from("pi_finance_cost_reviews")
+        .select("snapshot_hash").eq("sales_order_id", orderId)
+        .order("reviewed_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+      if (reviewError) throw reviewError;
+      if (review?.snapshot_hash !== currentHash) throw new Error("请先核齐当前费用后再调整提成");
+      const receipts = await readAll<{ direction: number; applied_order_amount: number }>((offset) => admin
+        .from("pi_finance_entries").select("direction,applied_order_amount")
+        .eq("sales_order_id", orderId).eq("entry_kind", "RECEIPT").order("id").range(offset, offset + 999));
+      const receivedCents = receipts.reduce((sum, entry) => sum + Number(entry.direction) * Math.round(Number(entry.applied_order_amount) * 100), 0);
+      if (receivedCents < Math.round(Number(order.total_amount) * 100)) throw new Error("PI尚未足额回款，不能确认应计提成金额");
+      const { data, error } = await admin.from("pi_finance_commission_adjustments")
+        .insert({ sales_order_id: orderId, snapshot_hash: currentHash, amount_cny: adjustmentAmount,
+          reason, created_by: account.id }).select("id").single();
+      if (error) throw error;
+      return NextResponse.json({ adjustment: data }, { status: 201 });
+    }
     if (action === "SET_SETTLEMENT_MONTH") {
       const { account } = await requirePermission("finance.expenses.manage");
       const orderId = String(body.sales_order_id || "");
@@ -388,7 +438,7 @@ export async function POST(request: NextRequest) {
     const amountCny = body.amount_cny;
     const applied = body.applied_order_amount;
     if (!uuid.test(orderId) || !uuid.test(requestId) || !date.test(entryDate)
-      || !currencyCode.test(currency) || !money(amount) || !money(amountCny)
+      || !currencyCode.test(currency) || !money(amount)
       || note.length > 500 || reference.length > 120
       || kind === "RECEIPT" && !money(applied)
       || kind === "OTHER_COST" && (itemName.length < 2 || itemName.length > 100)
@@ -401,13 +451,13 @@ export async function POST(request: NextRequest) {
     if (kind === "RECEIPT" && (currency !== order.currency || applied !== amount)) {
       throw new Error(`客户回款须按PI币种 ${order.currency} 登记，抵扣金额须与本次回款原币金额一致`);
     }
+    if (kind === "RECEIPT" && order.currency !== "CNY" && amountCny !== null) {
+      throw new Error("外币回款只登记PI原币金额，不填写人民币折算额");
+    }
     if (kind === "RECEIPT" && order.currency === "CNY" && amountCny !== amount) {
       throw new Error("人民币PI的实际到账人民币金额须与本次回款金额一致");
     }
-    if (kind === "RECEIPT" && order.currency !== "CNY" && note.length < 2) {
-      throw new Error("外币回款请在说明中注明人民币折算汇率或实际结汇金额的依据");
-    }
-    if (kind !== "RECEIPT" && (currency !== "CNY" || amountCny !== amount)) {
+    if (kind !== "RECEIPT" && (currency !== "CNY" || !money(amountCny) || amountCny !== amount)) {
       throw new Error("国际物流费和报销费用须按人民币金额登记");
     }
     const paymentAccountId = kind === "RECEIPT" && body.payment_account_id ? String(body.payment_account_id) : null;
