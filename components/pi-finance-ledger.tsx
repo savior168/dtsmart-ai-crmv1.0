@@ -217,6 +217,15 @@ export function PiFinanceLedger() {
   }
   async function submit() {
     if (!detail || busy) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) { setError("请选择发生日期"); return; }
+    if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
+      setError(kind === "RECEIPT" ? "请填写有效的本次回款金额" : "请填写有效的费用金额"); return;
+    }
+    if (kind === "RECEIPT" && detail.order.currency !== "CNY"
+      && convertPiReceiptToCny(Number(amount), receiptFx.trim()) === null) {
+      setError("请填写有效的收款汇率，折算人民币金额须大于零"); return;
+    }
+    if (kind === "OTHER_COST" && itemName.trim().length < 2) { setError("请填写至少2个字的费用项目"); return; }
     setBusy(true); setError("");
     try {
       const requestId = pendingRecordRequest.current || crypto.randomUUID();
@@ -470,16 +479,17 @@ export function PiFinanceLedger() {
       </section> : null}
       {detail.can_record_receipt || detail.can_record_expense ? <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold">登记财务流水</h2>
+        <p className="mt-1 text-xs text-slate-500"><span className="text-rose-600">*</span> 为必填项</p>
         <div className="mt-3 flex flex-wrap gap-2" aria-label="流水类型">
           {(Object.keys(label) as Kind[]).filter((item) => item === "RECEIPT" ? detail.can_record_receipt : detail.can_record_expense).map((item) =>
             <button key={item} type="button" aria-pressed={kind === item} onClick={() => changeKind(item)}
               className={`rounded-lg border px-3 py-1.5 text-sm ${kind === item ? "border-blue-600 bg-blue-50 font-medium text-blue-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}>{label[item]}</button>)}
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="text-sm">发生日期<input type="date" value={entryDate} onChange={(event) => setEntryDate(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
+          <label className="text-sm">发生日期 <span aria-hidden="true" className="text-rose-600">*</span><input type="date" required value={entryDate} onChange={(event) => setEntryDate(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
           <label className="text-sm">币种<span className="mt-1 flex h-9 items-center rounded-lg border bg-slate-50 px-2">{kind === "RECEIPT" ? `${detail.order.currency}（按PI币种）` : "CNY（人民币费用）"}</span></label>
-          <label className="text-sm">{kind === "RECEIPT" ? `本次回款（${detail.order.currency}）` : "费用金额（CNY）"}<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
-          {kind === "RECEIPT" && detail.order.currency !== "CNY" ? <label className="text-sm">收款汇率（1 {detail.order.currency} = CNY）<input
+          <label className="text-sm">{kind === "RECEIPT" ? `本次回款（${detail.order.currency}）` : "费用金额（CNY）"} <span aria-hidden="true" className="text-rose-600">*</span><input type="number" min="0.01" step="0.01" required value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
+          {kind === "RECEIPT" && detail.order.currency !== "CNY" ? <label className="text-sm">收款汇率（1 {detail.order.currency} = CNY） <span aria-hidden="true" className="text-rose-600">*</span><input
             type="text" inputMode="decimal" placeholder="例如 7.2500" required value={receiptFx} onChange={(event) => setReceiptFx(event.target.value)}
             className="mt-1 block h-9 w-full rounded-lg border px-2" />
             <small className="mt-1 block text-slate-500">本笔折算：{convertPiReceiptToCny(Number(amount), receiptFx.trim()) == null
@@ -488,7 +498,7 @@ export function PiFinanceLedger() {
               {detail.payment_accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.currency}</option>)}</select>
               <small className="mt-1 block text-slate-500">{detail.order.payment_account_id && !detail.payment_accounts.some((account) => account.id === detail.order.payment_account_id)
                 ? "PI原收款账户已停用或币种不符，请选择当前可用账户。" : "默认带入PI选定账户；可改选其他已启用的同币种账户。"}</small></label> : null}
-          {kind === "OTHER_COST" ? <label className="text-sm">费用项目<input value={itemName} maxLength={100} onChange={(event) => setItemName(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label> : null}
+          {kind === "OTHER_COST" ? <label className="text-sm">费用项目 <span aria-hidden="true" className="text-rose-600">*</span><input required minLength={2} value={itemName} maxLength={100} onChange={(event) => setItemName(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label> : null}
           <label className="text-sm">银行/付款凭证号<input value={reference} maxLength={120} onChange={(event) => setReference(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
           <label className="text-sm sm:col-span-2">说明<input value={note} maxLength={500}
             onChange={(event) => setNote(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
