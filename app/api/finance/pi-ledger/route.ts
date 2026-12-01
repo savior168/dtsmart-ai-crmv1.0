@@ -240,8 +240,8 @@ export async function GET(request: NextRequest) {
       piLinesPromise,
       sourcesPromise,
       entriesPromise,
-      canRecordReceipt ? admin.from("pi_payment_accounts")
-        .select("id,label,currency").eq("active", true).eq("currency", order.currency).order("label") : Promise.resolve(null),
+      canRecordReceipt && order.payment_account_id ? admin.from("pi_payment_accounts")
+        .select("id,label,currency,active").eq("id", order.payment_account_id).maybeSingle() : Promise.resolve(null),
       admin.from("pi_shipment_policy").select("allow_partial_paid_handoff").eq("id", true).single(),
       reviewHashPromise,
       admin.from("pi_finance_cost_reviews").select("snapshot_hash,reviewed_at").eq("sales_order_id", orderId)
@@ -297,7 +297,7 @@ export async function GET(request: NextRequest) {
     }) : summary;
     const activeAdjustment = reviewedSummary.commission_reference_cny !== null && commissionAdjustment?.snapshot_hash === reviewHash
       ? commissionAdjustment : null;
-    return NextResponse.json({ order, entries, payment_accounts: accounts?.data || [], payment_status: paymentStatus,
+    return NextResponse.json({ order, entries, payment_accounts: accounts?.data ? [accounts.data] : [], payment_status: paymentStatus,
       commission_adjustment: activeAdjustment,
       settlement_month: settlement?.settlement_month?.slice(0, 7) || piFinanceMonth(order.confirmed_at || order.created_at),
       settlement_updated_at: settlement?.updated_at || null,
@@ -454,7 +454,7 @@ export async function POST(request: NextRequest) {
       || kind === "OTHER_COST" && (itemName.length < 2 || itemName.length > 100)
       || kind !== "OTHER_COST" && itemName.length > 0) throw new Error("请填写有效的日期、金额、币种及费用项目");
     const { data: order, error: orderError } = await admin.from("sales_orders")
-      .select("id,status,currency,sales_user_id").eq("id", orderId).maybeSingle();
+      .select("id,status,currency,sales_user_id,payment_account_id").eq("id", orderId).maybeSingle();
     if (orderError) throw orderError;
     if (!order || order.status === "CANCELLED") throw new Error("PI不存在或已取消");
     if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
@@ -470,13 +470,15 @@ export async function POST(request: NextRequest) {
     if (kind !== "RECEIPT" && (currency !== "CNY" || !money(amountCny) || amountCny !== amount)) {
       throw new Error("国际物流费和报销费用须按人民币金额登记");
     }
-    const paymentAccountId = kind === "RECEIPT" && body.payment_account_id ? String(body.payment_account_id) : null;
-    if (paymentAccountId && !uuid.test(paymentAccountId)) throw new Error("收款账户无效");
+    const paymentAccountId = kind === "RECEIPT" ? order.payment_account_id : null;
+    if (kind === "RECEIPT" && body.payment_account_id != null && body.payment_account_id !== paymentAccountId) {
+      throw new Error("收款账户须与PI绑定账户一致");
+    }
     if (paymentAccountId) {
       const { data: paymentAccount, error } = await admin.from("pi_payment_accounts")
-        .select("id").eq("id", paymentAccountId).eq("active", true).eq("currency", currency).maybeSingle();
+        .select("id").eq("id", paymentAccountId).eq("currency", currency).maybeSingle();
       if (error) throw error;
-      if (!paymentAccount) throw new Error("收款账户未启用或币种与PI不符");
+      if (!paymentAccount) throw new Error("PI绑定收款账户不存在或币种不符，请先核对PI");
     }
     const data = await insertEntry(admin, {
       request_id: requestId, sales_order_id: orderId, entry_kind: kind, entry_date: entryDate,

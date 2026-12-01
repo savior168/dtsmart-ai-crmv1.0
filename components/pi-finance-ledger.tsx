@@ -38,7 +38,7 @@ type Detail = { order: OrderBase & { status: string; payment_account_id: string 
   payment_status: PiPaymentStatus;
   cost_review: { reviewed: boolean; snapshot_hash: string | null; reviewed_at: string | null };
   summary: Summary; can_view_net_profit: boolean; can_record_receipt: boolean; can_record_expense: boolean;
-  payment_accounts: Array<{ id: string; label: string; currency: string }> };
+  payment_accounts: Array<{ id: string; label: string; currency: string; active: boolean }> };
 type Kind = Entry["entry_kind"];
 const label: Record<Kind, string> = { RECEIPT: "客户回款", INTERNATIONAL_LOGISTICS: "国际物流费", OTHER_COST: "报销费用" };
 const amountText = (value: number | null) => value === null ? "待核算" : `CNY ${Number(value).toFixed(2)}`;
@@ -97,7 +97,6 @@ export function PiFinanceLedger() {
   const [entryDate, setEntryDate] = useState(today);
   const [amount, setAmount] = useState("");
   const [receiptFx, setReceiptFx] = useState("");
-  const [paymentAccountId, setPaymentAccountId] = useState("");
   const [itemName, setItemName] = useState("");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
@@ -174,13 +173,8 @@ export function PiFinanceLedger() {
   useEffect(() => {
     if (detail?.can_record_receipt === false && detail.can_record_expense) setKind("INTERNATIONAL_LOGISTICS");
   }, [detail?.can_record_receipt, detail?.can_record_expense]);
-  useEffect(() => {
-    if (!detail) return;
-    const preferred = detail.order.payment_account_id;
-    setPaymentAccountId(preferred && detail.payment_accounts.some((account) => account.id === preferred) ? preferred : "");
-  }, [detail]);
   useEffect(() => { pendingRecordRequest.current = null; },
-    [selectedId, kind, entryDate, amount, receiptFx, paymentAccountId, itemName, reference, note]);
+    [selectedId, kind, entryDate, amount, receiptFx, itemName, reference, note]);
   useEffect(() => { pendingReverseRequest.current = null; }, [reverseId, reverseReason]);
   useEffect(() => { setCostsVerified(false); }, [detail?.cost_review.snapshot_hash]);
   useEffect(() => { setSettlementInput(detail?.settlement_month || ""); }, [detail?.settlement_month]);
@@ -212,8 +206,7 @@ export function PiFinanceLedger() {
   function changeKind(next: Kind) {
     setKind(next);
     setAmount(""); setReceiptFx(""); setItemName("");
-    setPaymentAccountId(next === "RECEIPT" && detail?.payment_accounts.some((account) => account.id === detail.order.payment_account_id)
-      ? detail.order.payment_account_id || "" : ""); setError("");
+    setError("");
   }
   async function submit() {
     if (!detail || busy) return;
@@ -236,7 +229,7 @@ export function PiFinanceLedger() {
           amount_cny: kind === "RECEIPT" && detail.order.currency !== "CNY" ? null : Number(amount),
           receipt_fx_cny_per_unit: kind === "RECEIPT" && detail.order.currency !== "CNY" ? receiptFx.trim() : null,
           applied_order_amount: kind === "RECEIPT" ? Number(amount) : null,
-          payment_account_id: kind === "RECEIPT" ? paymentAccountId || null : null,
+          payment_account_id: kind === "RECEIPT" ? detail.order.payment_account_id : null,
           item_name: kind === "OTHER_COST" ? itemName : null, reference_number: reference, note }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "保存失败");
@@ -494,10 +487,10 @@ export function PiFinanceLedger() {
             className="mt-1 block h-9 w-full rounded-lg border px-2" />
             <small className="mt-1 block text-slate-500">本笔折算：{convertPiReceiptToCny(Number(amount), receiptFx.trim()) == null
               ? "填写金额与汇率后显示" : `CNY ${convertPiReceiptToCny(Number(amount), receiptFx.trim())!.toFixed(2)}`}</small></label> : null}
-          {kind === "RECEIPT" ? <label className="text-sm">收款账户<select value={paymentAccountId} onChange={(event) => setPaymentAccountId(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2"><option value="">未指定</option>
-              {detail.payment_accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.currency}</option>)}</select>
-              <small className="mt-1 block text-slate-500">{detail.order.payment_account_id && !detail.payment_accounts.some((account) => account.id === detail.order.payment_account_id)
-                ? "PI原收款账户已停用或币种不符，请选择当前可用账户。" : "默认带入PI选定账户；可改选其他已启用的同币种账户。"}</small></label> : null}
+          {kind === "RECEIPT" ? <div className="text-sm">收款账户（按PI绑定）<div className="mt-1 flex min-h-9 items-center rounded-lg border bg-slate-50 px-2 text-slate-700">
+              {detail.payment_accounts[0] ? `${detail.payment_accounts[0].label} · ${detail.payment_accounts[0].currency}${detail.payment_accounts[0].active ? "" : "（已停用）"}` : detail.order.payment_account_id ? "绑定账户不存在" : "PI未指定收款账户"}</div>
+              {detail.payment_accounts[0] && detail.payment_accounts[0].currency !== detail.order.currency
+                ? <small className="mt-1 block text-rose-700">绑定账户币种与PI不一致，请先核对PI。</small> : null}</div> : null}
           {kind === "OTHER_COST" ? <label className="text-sm">费用项目 <span aria-hidden="true" className="text-rose-600">*</span><input required minLength={2} value={itemName} maxLength={100} onChange={(event) => setItemName(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label> : null}
           <label className="text-sm">银行/付款凭证号<input value={reference} maxLength={120} onChange={(event) => setReference(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
           <label className="text-sm sm:col-span-2">说明<input value={note} maxLength={500}
