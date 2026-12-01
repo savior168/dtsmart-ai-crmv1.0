@@ -6,6 +6,7 @@ import { AppPagination } from "@/components/ui/app-pagination";
 import { AppSelect } from "@/components/ui/app-select";
 import { SearchableMultiSelectFilter } from "@/components/ui/searchable-multi-select-filter";
 import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
+import { convertPiReceiptToCny } from "@/lib/finance/pi-receipt-fx";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } from "@/lib/reports/date-presets";
 import { SALES_ORDER_STATUS_LABELS, type SalesOrderStatus } from "@/lib/types";
@@ -21,7 +22,7 @@ type OrderOption = OrderBase & {
   warehouse_costs: { packaging_cny: number; shipping_cny: number; other_cny: number;
     items: Array<{ type: string; name: string | null; amount_cny: number }> } | null };
 type Entry = { id: string; entry_kind: "RECEIPT" | "INTERNATIONAL_LOGISTICS" | "OTHER_COST";
-  entry_date: string; currency: string; amount: number; amount_cny: number | null;
+  entry_date: string; currency: string; amount: number; amount_cny: number | null; receipt_fx_cny_per_unit: number | null;
   applied_order_amount: number | null; reference_number: string | null; item_name: string | null;
   note: string | null; direction: number; reverses_entry_id: string | null };
 type Summary = { received_order_currency: number; received_cny: number | null; outstanding_order_currency: number;
@@ -43,8 +44,9 @@ const label: Record<Kind, string> = { RECEIPT: "客户回款", INTERNATIONAL_LOG
 const amountText = (value: number | null) => value === null ? "待核算" : `CNY ${Number(value).toFixed(2)}`;
 const cnyColumnText = (value: number | null) => value === null ? "待核算" : Number(value).toFixed(2);
 const grossPendingText = (order: OrderOption) => {
+  if (order.summary.outstanding_order_currency > 0) return "待回款";
+  if (order.summary.received_cny === null) return "待汇率";
   if (!order.summary.calculation_ready) return "待交货/成本";
-  if (order.total_cny === null) return "待汇率";
   return "待核算";
 };
 const commissionPendingText = (order: OrderOption) => {
@@ -94,6 +96,7 @@ export function PiFinanceLedger() {
   const [kind, setKind] = useState<Kind>("RECEIPT");
   const [entryDate, setEntryDate] = useState(today);
   const [amount, setAmount] = useState("");
+  const [receiptFx, setReceiptFx] = useState("");
   const [paymentAccountId, setPaymentAccountId] = useState("");
   const [itemName, setItemName] = useState("");
   const [reference, setReference] = useState("");
@@ -165,7 +168,7 @@ export function PiFinanceLedger() {
   function selectOrder(id: string) {
     if (id && id === selectedId) return;
     if (id && document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
-    detailRequest.current++; setDetail(null); setSelectedId(id); setReverseId(""); setReverseReason(""); setAmount("");
+    detailRequest.current++; setDetail(null); setSelectedId(id); setReverseId(""); setReverseReason(""); setAmount(""); setReceiptFx("");
     setCostsVerified(false);
   }
   useEffect(() => {
@@ -177,7 +180,7 @@ export function PiFinanceLedger() {
     setPaymentAccountId(preferred && detail.payment_accounts.some((account) => account.id === preferred) ? preferred : "");
   }, [detail]);
   useEffect(() => { pendingRecordRequest.current = null; },
-    [selectedId, kind, entryDate, amount, paymentAccountId, itemName, reference, note]);
+    [selectedId, kind, entryDate, amount, receiptFx, paymentAccountId, itemName, reference, note]);
   useEffect(() => { pendingReverseRequest.current = null; }, [reverseId, reverseReason]);
   useEffect(() => { setCostsVerified(false); }, [detail?.cost_review.snapshot_hash]);
   useEffect(() => { setSettlementInput(detail?.settlement_month || ""); }, [detail?.settlement_month]);
@@ -208,7 +211,7 @@ export function PiFinanceLedger() {
   }, [selectedId]);
   function changeKind(next: Kind) {
     setKind(next);
-    setAmount(""); setItemName("");
+    setAmount(""); setReceiptFx(""); setItemName("");
     setPaymentAccountId(next === "RECEIPT" && detail?.payment_accounts.some((account) => account.id === detail.order.payment_account_id)
       ? detail.order.payment_account_id || "" : ""); setError("");
   }
@@ -222,13 +225,14 @@ export function PiFinanceLedger() {
         body: JSON.stringify({ action: "RECORD", request_id: requestId, sales_order_id: detail.order.id,
           entry_kind: kind, entry_date: entryDate, currency: kind === "RECEIPT" ? detail.order.currency : "CNY", amount: Number(amount),
           amount_cny: kind === "RECEIPT" && detail.order.currency !== "CNY" ? null : Number(amount),
+          receipt_fx_cny_per_unit: kind === "RECEIPT" && detail.order.currency !== "CNY" ? receiptFx.trim() : null,
           applied_order_amount: kind === "RECEIPT" ? Number(amount) : null,
           payment_account_id: kind === "RECEIPT" ? paymentAccountId || null : null,
           item_name: kind === "OTHER_COST" ? itemName : null, reference_number: reference, note }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "保存失败");
       pendingRecordRequest.current = null;
-      setAmount(""); setReference(""); setItemName(""); setNote("");
+      setAmount(""); setReceiptFx(""); setReference(""); setItemName(""); setNote("");
       await loadDetail(detail.order.id);
       await refreshOrders();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "保存失败"); }
@@ -378,7 +382,7 @@ export function PiFinanceLedger() {
                 <td className="px-3 py-2">{Number(order.summary.international_logistics_cny).toFixed(2)}</td>
                 <td className="px-3 py-2">{Number(order.summary.finance_other_cny).toFixed(2)}</td>
                 {canViewNetProfit ? <td className="px-3 py-2">{cnyColumnText(order.summary.actual_purchase_cost_cny)}</td> : null}
-                <td className="px-3 py-2" title={order.summary.gross_profit_cny === null ? "毛利润按 PI 销售额核算，待交货、成本或汇率补齐" : "毛利润按 PI 销售额减销售成本及费用核算；未核费时为暂估"}>{order.summary.gross_profit_cny === null ? grossPendingText(order) : amountText(order.summary.gross_profit_cny)}{order.summary.profit_rate_pct !== null
+                <td className="px-3 py-2" title={order.summary.gross_profit_cny === null ? "待足额回款、交货及成本核齐" : "毛利润按累计实收人民币减销售成本及费用核算；未核费时为暂估"}>{order.summary.gross_profit_cny === null ? grossPendingText(order) : amountText(order.summary.gross_profit_cny)}{order.summary.profit_rate_pct !== null
                   ? <span className="ml-1 text-slate-500">· {Number(order.summary.profit_rate_pct).toFixed(2)}%</span> : null}{order.summary.gross_profit_cny !== null && !order.cost_reviewed
                     ? <span className="ml-1 text-[11px] text-amber-700">暂估</span> : null}</td>
                 {canViewNetProfit ? <td className="px-3 py-2">{amountText(order.summary.net_profit_cny)}{order.summary.net_profit_rate_pct !== null
@@ -417,12 +421,11 @@ export function PiFinanceLedger() {
           <div className="rounded-lg bg-slate-50 p-3">PI金额<br/><b>{detail.order.currency} {Number(detail.order.total_amount).toFixed(2)}</b></div>
           <div className="rounded-lg bg-blue-50 p-3">累计回款<br/><b>{detail.order.currency} {Number(detail.summary.received_order_currency).toFixed(2)}</b></div>
           <div className="rounded-lg bg-amber-50 p-3">待收金额<br/><b>{detail.order.currency} {Number(detail.summary.outstanding_order_currency).toFixed(2)}</b></div>
-          <div className="rounded-lg bg-emerald-50 p-3">应计提成金额<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">默认等于订单毛利润；足额回款、费用核齐后可计提</small></div>
+          <div className="rounded-lg bg-emerald-50 p-3">应计提成金额<br/><b>{amountText(detail.summary.commission_reference_cny)}</b><small className="block">默认等于实收口径毛利润；足额回款、费用核齐后可计提</small></div>
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
           <span>订单毛利润 {amountText(detail.summary.gross_profit_cny)}{detail.summary.profit_rate_pct !== null ? ` · ${Number(detail.summary.profit_rate_pct).toFixed(2)}%` : ""}{detail.summary.gross_profit_cny !== null && !detail.cost_review.reviewed ? " 暂估" : ""}</span>
-          {detail.summary.received_cny !== null ? <><span title="仅按已确认的人民币回款计算">实收与 PI 差额 {amountText(detail.summary.receipt_difference_cny)}</span>
-          <span title="仅按已确认的人民币回款计算">回款结算收益 {amountText(detail.summary.settlement_profit_cny)}</span></> : null}
+          {detail.summary.received_cny !== null ? <span title="实收人民币减 PI 报价折算人民币；并非汇兑损益">实收与 PI 差额 {amountText(detail.summary.receipt_difference_cny)}</span> : null}
           <span title="按PI有效产品行的最新成本价乘以订单数量汇总">销售成本 {amountText(detail.summary.latest_cost_cny)}</span>
           <span>仓库费用 {amountText(detail.summary.warehouse_expenses_cny)}</span>
           <span>国际物流 CNY {Number(detail.summary.international_logistics_cny).toFixed(2)}</span>
@@ -476,6 +479,11 @@ export function PiFinanceLedger() {
           <label className="text-sm">发生日期<input type="date" value={entryDate} onChange={(event) => setEntryDate(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
           <label className="text-sm">币种<span className="mt-1 flex h-9 items-center rounded-lg border bg-slate-50 px-2">{kind === "RECEIPT" ? `${detail.order.currency}（按PI币种）` : "CNY（人民币费用）"}</span></label>
           <label className="text-sm">{kind === "RECEIPT" ? `本次回款（${detail.order.currency}）` : "费用金额（CNY）"}<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
+          {kind === "RECEIPT" && detail.order.currency !== "CNY" ? <label className="text-sm">收款汇率（1 {detail.order.currency} = CNY）<input
+            type="text" inputMode="decimal" placeholder="例如 7.2500" required value={receiptFx} onChange={(event) => setReceiptFx(event.target.value)}
+            className="mt-1 block h-9 w-full rounded-lg border px-2" />
+            <small className="mt-1 block text-slate-500">本笔折算：{convertPiReceiptToCny(Number(amount), receiptFx.trim()) == null
+              ? "填写金额与汇率后显示" : `CNY ${convertPiReceiptToCny(Number(amount), receiptFx.trim())!.toFixed(2)}`}</small></label> : null}
           {kind === "RECEIPT" ? <label className="text-sm">收款账户<select value={paymentAccountId} onChange={(event) => setPaymentAccountId(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2"><option value="">未指定</option>
               {detail.payment_accounts.map((account) => <option key={account.id} value={account.id}>{account.label} · {account.currency}</option>)}</select>
               <small className="mt-1 block text-slate-500">{detail.order.payment_account_id && !detail.payment_accounts.some((account) => account.id === detail.order.payment_account_id)
@@ -486,7 +494,7 @@ export function PiFinanceLedger() {
             onChange={(event) => setNote(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
         </div>
         <button type="button" disabled={!canWrite || busy} onClick={() => void submit()} className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50">{busy ? "保存中…" : "确认登记"}</button>
-        <p className="mt-2 text-xs text-slate-500">外币回款只按PI币种登记，不用PI报价汇率推算实际人民币到账。流水保存后如有错误，须冲正再登记；PI对客收费不重复计入费用。</p>
+        <p className="mt-2 text-xs text-slate-500">外币回款逐笔填写实际收款汇率，由系统折算人民币；不沿用PI报价汇率。流水保存后如有错误，须冲正再登记。</p>
       </section> : null}
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold">回款与费用流水</h2>
@@ -496,7 +504,7 @@ export function PiFinanceLedger() {
             <td className="p-2 tabular-nums">{entry.direction === -1 ? "−" : ""}{entry.currency} {Number(entry.amount).toFixed(2)}</td>
             <td className="p-2 tabular-nums">{entry.amount_cny == null ? "未确认" : `${entry.direction === -1 ? "−" : ""}CNY ${Number(entry.amount_cny).toFixed(2)}`}</td>
             <td className="p-2 tabular-nums">{entry.applied_order_amount == null ? "—" : `${entry.direction === -1 ? "−" : ""}${detail.order.currency} ${Number(entry.applied_order_amount).toFixed(2)}`}</td>
-            <td className="p-2 text-slate-600">{[entry.item_name, entry.reference_number, entry.note].filter(Boolean).join(" · ") || "—"}</td>
+            <td className="p-2 text-slate-600">{[entry.receipt_fx_cny_per_unit == null ? null : `汇率 ${Number(entry.receipt_fx_cny_per_unit)}`, entry.item_name, entry.reference_number, entry.note].filter(Boolean).join(" · ") || "—"}</td>
             <td className="p-2">{entry.direction === 1 && !reversed.has(entry.id) && (entry.entry_kind === "RECEIPT" ? detail.can_record_receipt : detail.can_record_expense)
               ? <button type="button" onClick={() => { setReverseId(entry.id); setReverseReason(""); }} className="text-amber-700 hover:underline">冲正</button> : "—"}</td></tr>)}</tbody></table></div>
         {!detail.entries.length ? <p className="py-6 text-center text-sm text-slate-500">暂无财务流水</p> : null}

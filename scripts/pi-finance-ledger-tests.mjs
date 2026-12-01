@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { piFinanceMonth, summarizePiFinance } from "../lib/finance/pi-finance.ts";
+import { convertPiReceiptToCny } from "../lib/finance/pi-receipt-fx.ts";
 import { piCostReviewHash } from "../lib/finance/pi-cost-review-hash.ts";
 import { evaluatePermission } from "../lib/auth/permissions.ts";
 import { piRegistrationStatus } from "../lib/finance/pi-registration-status.ts";
@@ -49,13 +50,17 @@ assert.equal(complete.outstanding_order_currency, 0);
 assert.equal(complete.latest_cost_cny, 630);
 assert.equal(complete.actual_purchase_cost_cny, 580);
 assert.equal(complete.warehouse_expenses_cny, 100);
-assert.equal(complete.gross_profit_cny, 90);
-assert.equal(complete.commission_reference_cny, 90);
-assert.equal(complete.profit_rate_pct, 9);
+assert.equal(complete.gross_profit_cny, 60);
+assert.equal(complete.commission_reference_cny, 60);
+assert.equal(complete.profit_rate_pct, 60 / 970 * 100);
 assert.equal(complete.settlement_profit_cny, 60);
 assert.equal(complete.receipt_difference_cny, -30);
-assert.equal(complete.net_profit_cny, 140);
-assert.ok(Math.abs(complete.net_profit_rate_pct - 14) < 1e-9);
+assert.equal(complete.net_profit_cny, 110);
+assert.ok(Math.abs(complete.net_profit_rate_pct - 110 / 970 * 100) < 1e-9);
+assert.equal(convertPiReceiptToCny(1000, "0.0048470000"), 4.85);
+assert.equal(convertPiReceiptToCny(100, "6.48"), 648);
+assert.equal(convertPiReceiptToCny(1, "0.001"), null);
+assert.equal(convertPiReceiptToCny(1000, "1e-3"), null);
 
 const reversed = finance({ entries: [
   { entry_kind: "RECEIPT", direction: 1, amount_cny: 390, applied_order_amount: 400 },
@@ -69,14 +74,14 @@ assert.equal(reversed.finance_other_cny, 0);
 assert.equal(reversed.outstanding_order_currency, 1000);
 
 assert.equal(finance({ allShipped: false }).commission_reference_cny, null);
-assert.equal(finance({ costsReviewed: false }).gross_profit_cny, 90);
+assert.equal(finance({ costsReviewed: false }).gross_profit_cny, 60);
 assert.equal(finance({ costsReviewed: false }).commission_reference_cny, null);
 assert.equal(finance({ costsReviewed: false }).settlement_profit_cny, null);
 const partialPayment = finance({ entries: [{ entry_kind: "RECEIPT", direction: 1, amount_cny: 900, applied_order_amount: 900 }] });
-assert.equal(partialPayment.gross_profit_cny, 270);
+assert.equal(partialPayment.gross_profit_cny, null);
 assert.equal(partialPayment.commission_reference_cny, null);
 assert.equal(partialPayment.receipt_difference_cny, null);
-assert.equal(finance({ entries: [] }).gross_profit_cny, 270);
+assert.equal(finance({ entries: [] }).gross_profit_cny, null);
 assert.equal(finance({ entries: [] }).commission_reference_cny, null);
 const historicalOrder = summarizePiFinance({
   orderAmount: 8970, orderTotalCny: 8970,
@@ -86,9 +91,9 @@ const historicalOrder = summarizePiFinance({
   warehouseExpenses: { packaging_cny: 0, shipping_cny: 22, other_cny: 0 },
   entries: [], allShipped: true, costsReviewed: false,
 });
-assert.equal(historicalOrder.gross_profit_cny, 856);
-assert.equal(historicalOrder.profit_rate_pct, 856 / 8970 * 100);
-assert.equal(historicalOrder.net_profit_cny, 1116);
+assert.equal(historicalOrder.gross_profit_cny, null);
+assert.equal(historicalOrder.profit_rate_pct, null);
+assert.equal(historicalOrder.net_profit_cny, null);
 assert.equal(historicalOrder.commission_reference_cny, null);
 assert.equal(historicalOrder.settlement_profit_cny, null);
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 40,
@@ -96,7 +101,7 @@ assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 40,
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
   purchase_unit_price_cny: 11.5 }] }).latest_cost_cny, 630);
 assert.equal(finance({ sources: [] }).latest_cost_cny, 630);
-assert.equal(finance({ sources: [] }).gross_profit_cny, 90);
+assert.equal(finance({ sources: [] }).gross_profit_cny, 60);
 assert.equal(finance({ sources: [] }).commission_reference_cny, null);
 assert.equal(finance({ piLines: [{ quantity: 50, estimated_unit_cost_cny: null }] }).latest_cost_cny, null);
 assert.equal(finance({ piLines: [{ quantity: 50, estimated_unit_cost_cny: 0 }] }).latest_cost_cny, 0);
@@ -107,9 +112,9 @@ assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
 assert.equal(finance({ sources: [{ stock_order_item_id: "line", quantity: 50,
   purchase_unit_price_cny: 11.501 }] }).net_profit_cny, null);
 assert.equal(finance({ warehouseExpenses: { packaging_cny: -1, shipping_cny: 0, other_cny: 0 } }).net_profit_cny, null);
-assert.equal(finance({ orderTotalCny: null }).gross_profit_cny, null);
-assert.equal(finance({ orderTotalCny: null }).commission_reference_cny, null);
-assert.equal(finance({ orderTotalCny: null }).net_profit_cny, null);
+assert.equal(finance({ orderTotalCny: null }).gross_profit_cny, 60);
+assert.equal(finance({ orderTotalCny: null }).commission_reference_cny, 60);
+assert.equal(finance({ orderTotalCny: null }).net_profit_cny, 110);
 assert.equal(finance({ allShipped: false }).gross_profit_cny, null);
 assert.equal(finance({ warehouseExpenses: null }).gross_profit_cny, null);
 assert.equal(finance({ piLines: [{ quantity: 50, estimated_unit_cost_cny: null }] }).gross_profit_cny, null);
@@ -141,7 +146,8 @@ assert.match(ledgerRoute, /\.from\("sales_order_items"\)\.select\("quantity,esti
 assert.match(ledgerRoute, /kind === "RECEIPT" && order\.currency === "CNY" && amountCny !== amount/);
 assert.match(ledgerView, /applied_order_amount: kind === "RECEIPT" \? Number\(amount\) : null/);
 assert.match(ledgerView, /amount_cny: kind === "RECEIPT" && detail\.order\.currency !== "CNY" \? null : Number\(amount\)/);
-assert.match(ledgerRoute, /kind === "RECEIPT" && order\.currency !== "CNY" && amountCny !== null/);
+assert.match(ledgerRoute, /convertPiReceiptToCny\(Number\(amount\), receiptFx\)/);
+assert.match(ledgerView, /收款汇率（1 \{detail\.order\.currency\} = CNY）/);
 assert.match(ledgerRoute, /kind !== "RECEIPT" && \(currency !== "CNY" \|\| !money\(amountCny\) \|\| amountCny !== amount\)/);
 assert.doesNotMatch(ledgerView, /折算人民币金额（CNY）<input/);
 assert.match(ledgerRoute, /"ADJUST_COMMISSION"/);
@@ -163,7 +169,7 @@ assert.match(ledgerView, /canViewNetProfit \? <th title="仓库登记的各回�
 assert.match(ledgerView, /<th className="px-3 py-2">应计提成金额 CNY<\/th>/);
 assert.match(ledgerView, /order\.summary\.outstanding_order_currency > 0\) return "待回款"/);
 assert.match(ledgerView, /order\.summary\.commission_reference_cny === null \? commissionPendingText\(order\)/);
-assert.match(ledgerView, /回款结算收益 \{amountText\(detail\.summary\.settlement_profit_cny\)\}/);
+assert.doesNotMatch(ledgerView, /回款结算收益 \{amountText\(detail\.summary\.settlement_profit_cny\)\}/);
 assert.match(ledgerView, /订单毛利润 \{amountText\(detail\.summary\.gross_profit_cny\)\}/);
 assert.match(ledgerView, /实收与 PI 差额 \{amountText\(detail\.summary\.receipt_difference_cny\)\}/);
 assert.match(ledgerView, /const cnyColumnText = \(value: number \| null\) => value === null \? "待核算" : Number\(value\)\.toFixed\(2\)/);

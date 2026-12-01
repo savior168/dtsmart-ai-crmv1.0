@@ -39,7 +39,7 @@ export function PiShipmentPolicySettings() {
       {policy ? <label className="mt-4 flex items-center gap-3 text-sm">
         <input type="checkbox" checked={policy.allow_partial_paid_handoff} disabled={busy}
           onChange={(event) => void update(event.target.checked)} />
-        允许部分到账时，在有效回款覆盖累计已交及本批货值的范围内交货代
+        允许部分到账时，累计交货的 PI 产品销售额不超过有效回款
       </label> : <p className="mt-4 text-sm text-slate-500">正在加载出货规则…</p>}
       <p className="mt-2 text-xs text-slate-500">关闭后，新 PI 须足额到账才能交货代；已交货记录不追溯撤销。每次变更记录管理员和操作时间。</p>
       {error ? <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p> : null}

@@ -79,12 +79,13 @@ export function summarizePiFinance(input: {
     && input.orderTotalCny > 0 && Number.isSafeInteger(cents(input.orderTotalCny)) ? cents(input.orderTotalCny) : null;
   const expenseCents = warehouseCents === null ? null : warehouseCents + cents(logistics) + cents(financeOther);
   const costReady = input.allShipped && sourceComplete && warehouseCents !== null;
-  const canFinalize = costReady && salesCents !== null;
-  const grossReady = input.allShipped && latestComplete && salesCents !== null && expenseCents !== null;
-  const grossCents = grossReady ? salesCents! - latestCents - expenseCents! : null;
-  const settlementReady = grossReady && sourceComplete && input.costsReviewed === true && due <= 0;
+  const paidCents = receiptCny !== null && receiptCny > 0 && due <= 0 ? cents(receiptCny) : null;
+  const canFinalize = costReady && paidCents !== null;
+  const grossReady = input.allShipped && latestComplete && paidCents !== null && expenseCents !== null;
+  const grossCents = grossReady ? paidCents! - latestCents - expenseCents! : null;
+  const settlementReady = grossReady && sourceComplete && input.costsReviewed === true;
   const settlementCents = settlementReady && receiptCny !== null && receiptCny > 0 ? cents(receiptCny) - latestCents - expenseCents! : null;
-  const netCents = canFinalize && expenseCents !== null ? salesCents! - purchaseCents - expenseCents : null;
+  const netCents = canFinalize && expenseCents !== null ? paidCents! - purchaseCents - expenseCents : null;
   return {
     received_order_currency: receiptApplied,
     received_cny: receiptCny,
@@ -95,12 +96,12 @@ export function summarizePiFinance(input: {
     international_logistics_cny: logistics,
     finance_other_cny: financeOther,
     gross_profit_cny: grossCents === null ? null : grossCents / 100,
-    profit_rate_pct: grossCents === null ? null : grossCents / salesCents! * 100,
+    profit_rate_pct: grossCents === null ? null : grossCents / paidCents! * 100,
     commission_reference_cny: settlementReady ? grossCents! / 100 : null,
     settlement_profit_cny: settlementCents === null ? null : settlementCents / 100,
     receipt_difference_cny: salesCents === null || due > 0 || receiptCny === null || receiptCny <= 0 ? null : (cents(receiptCny) - salesCents) / 100,
     net_profit_cny: netCents === null ? null : netCents / 100,
-    net_profit_rate_pct: netCents === null ? null : netCents / salesCents! * 100,
+    net_profit_rate_pct: netCents === null ? null : netCents / paidCents! * 100,
     calculation_ready: costReady && latestComplete,
   };
 }

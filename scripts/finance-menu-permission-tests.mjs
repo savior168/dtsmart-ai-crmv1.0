@@ -42,7 +42,7 @@ assert.match(ledgerView, /role="dialog" aria-modal="true" aria-labelledby="pi-fi
 assert.match(ledgerView, /if \(id && id === selectedId\) return/);
 assert.doesNotMatch(ledgerView, /scrollIntoView/);
 assert.match(ledgerView, /await loadDetail\(detail\.order\.id\);\s*await refreshOrders\(\)/);
-assert.match(ledgerApi, /canRecordReceipt \? await admin\.from\("pi_payment_accounts"\)/);
+assert.match(ledgerApi, /canRecordReceipt \? admin\.from\("pi_payment_accounts"\)/);
 assert.match(ledgerApi, /\.eq\("active", true\)\.eq\("currency", order\.currency\)/);
 assert.match(ledgerApi, /\.eq\("active", true\)\.eq\("currency", currency\)\.maybeSingle\(\)/);
 assert.match(ledgerApi, /warehouse_reference_number\.ilike\.%(?:\$\{search\})%/);
