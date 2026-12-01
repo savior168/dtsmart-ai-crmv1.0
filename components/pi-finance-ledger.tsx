@@ -7,6 +7,7 @@ import { AppSelect } from "@/components/ui/app-select";
 import { SearchableMultiSelectFilter } from "@/components/ui/searchable-multi-select-filter";
 import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
 import { convertPiReceiptToCny } from "@/lib/finance/pi-receipt-fx";
+import { QUOTE_CURRENCIES } from "@/lib/currencies";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { BUSINESS_DATE_PRESETS, businessDatePreset, type BusinessDatePreset } from "@/lib/reports/date-presets";
 import { SALES_ORDER_STATUS_LABELS, type SalesOrderStatus } from "@/lib/types";
@@ -79,11 +80,13 @@ export function PiFinanceLedger() {
   const [confirmedTo, setConfirmedTo] = useState("");
   const [datePreset, setDatePreset] = useState("");
   const [salesUserId, setSalesUserId] = useState("");
+  const [currency, setCurrency] = useState("");
   const [registrationStatus, setRegistrationStatus] = useState("");
   const [orderStatuses, setOrderStatuses] = useState<string[]>([]);
   const [salesPeople, setSalesPeople] = useState<Array<{ id: string; name: string; status: string }>>([]);
-  const [filters, setFilters] = useState({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "", orderStatuses: [] as string[] });
+  const [filters, setFilters] = useState({ search: "", from: "", to: "", currency: "", salesUserId: "", registrationStatus: "", orderStatuses: [] as string[] });
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [total, setTotal] = useState(0);
   const [canRecord, setCanRecord] = useState(false);
   const [canViewNetProfit, setCanViewNetProfit] = useState(false);
@@ -115,8 +118,9 @@ export function PiFinanceLedger() {
 
   const loadOrders = useCallback(async (currentFilters: typeof filters, currentPage: number) => {
     const params = new URLSearchParams({ search: currentFilters.search, from: currentFilters.from,
+      currency: currentFilters.currency,
       to: currentFilters.to, sales_user_id: currentFilters.salesUserId,
-      registration_status: currentFilters.registrationStatus, page: String(currentPage) });
+      registration_status: currentFilters.registrationStatus, page: String(currentPage), page_size: String(pageSize) });
     currentFilters.orderStatuses.forEach((status) => params.append("order_statuses", status));
     const response = await fetch(`/api/finance/pi-ledger?${params}`, { cache: "no-store" });
     const body = await response.json();
@@ -125,7 +129,7 @@ export function PiFinanceLedger() {
       canRecord: body.can_record_receipt === true || body.can_record_expense === true,
       canViewNetProfit: body.can_view_net_profit === true,
       salesPeople: body.sales_people as Array<{ id: string; name: string; status: string }> };
-  }, []);
+  }, [pageSize]);
   const loadDetail = useCallback(async (id: string) => {
     const requestNumber = ++detailRequest.current;
     if (!id) { setDetail(null); return; }
@@ -308,7 +312,7 @@ export function PiFinanceLedger() {
       <p className="mt-1 text-sm text-slate-500">查找 PI、登记回款与费用，并核对每单成本。</p></header>
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
-        event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo,
+        event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo, currency,
           salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses });
         selectOrder("");
       }}>
@@ -325,8 +329,13 @@ export function PiFinanceLedger() {
             const range = businessDatePreset(value as BusinessDatePreset); setConfirmedFrom(range.from); setConfirmedTo(range.to);
           } }}
           onMonthRangeApply={({ from, to }) => { setConfirmedFrom(from); setConfirmedTo(to); setDatePreset(""); setPage(1);
-            setFilters({ search: search.trim(), from, to, salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses }); selectOrder(""); }}
+            setFilters({ search: search.trim(), from, to, currency, salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses }); selectOrder(""); }}
           labelPlacement="above" />
+        <AppSelect aria-label="PI币种" value={currency} onChange={(event) => setCurrency(event.target.value)}
+          className="h-10 min-w-32 rounded-lg border border-slate-200 bg-white px-3 text-sm" forceSearch>
+          <option value="">全部币种</option>
+          {QUOTE_CURRENCIES.map(([code, name]) => <option key={code} value={code}>{code} · {name}</option>)}
+        </AppSelect>
         {salesPeople.length ? <AppSelect aria-label="所属销售员" value={salesUserId} onChange={(event) => setSalesUserId(event.target.value)}
           className="h-10 min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm" forceSearch>
           <option value="">全部销售员</option>
@@ -342,13 +351,13 @@ export function PiFinanceLedger() {
             .filter(([status]) => status !== "DRAFT" && status !== "CANCELLED")
             .map(([status, text]) => ({ value: status, label: text }))} />
         <button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
-        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setSalesUserId(""); setRegistrationStatus(""); setOrderStatuses([]);
-          setPage(1); setFilters({ search: "", from: "", to: "", salesUserId: "", registrationStatus: "", orderStatuses: [] }); selectOrder(""); }}
+        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setCurrency(""); setSalesUserId(""); setRegistrationStatus(""); setOrderStatuses([]);
+          setPage(1); setFilters({ search: "", from: "", to: "", currency: "", salesUserId: "", registrationStatus: "", orderStatuses: [] }); selectOrder(""); }}
           className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button>
       </form>
       <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
         <div className="flex items-center justify-between gap-2"><h3 className="font-medium text-slate-800">查询结果 <span className="text-slate-500">{total} 单</span></h3>
-          {total > 20 ? <span className="text-xs text-slate-500">第 {page} / {Math.ceil(total / 20)} 页</span> : null}</div>
+          {total > pageSize ? <span className="text-xs text-slate-500">第 {page} / {Math.ceil(total / pageSize)} 页</span> : null}</div>
         {ordersLoading ? <p role="status" className="py-4 text-slate-500">正在查找PI…</p>
           : orders.length ? <div className="mt-2 overflow-x-auto rounded-lg border border-slate-200">
             <table className="min-w-[1700px] w-full whitespace-nowrap text-right text-xs tabular-nums">
@@ -400,8 +409,9 @@ export function PiFinanceLedger() {
             </table>
           </div> : <p className="py-4 text-slate-500">没有符合条件的PI，请调整筛选条件。</p>}
         {orders.length ? <p className="mt-2 text-xs text-slate-500">点击“{canRecord ? "登记/查看" : "查看"}”在侧栏打开该 PI。费用显示 0 不代表已核齐；利润缺数据时显示待核算。</p> : null}
-        {total > 20 ? <AppPagination page={page} pageSize={20} total={total} itemLabel="张PI"
-          pageSizes={[20]} onPage={(next) => { selectOrder(""); setPage(next); }} onPageSize={() => {}} /> : null}
+        <AppPagination page={page} pageSize={pageSize} total={total} itemLabel="张PI"
+          pageSizes={[10, 20, 50, 100]} onPage={(next) => { selectOrder(""); setPage(next); }}
+          onPageSize={(size) => { selectOrder(""); setPageSize(size); setPage(1); }} />
       </div>
     </section>
     {error && !selectedId ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
@@ -502,11 +512,10 @@ export function PiFinanceLedger() {
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-base font-semibold">回款与费用流水</h2>
         <div className="overflow-x-auto">
-        <table className="mt-3 w-full min-w-[800px] text-left text-sm"><thead><tr className="border-b bg-slate-50 text-slate-600"><th className="p-2">日期</th><th className="p-2">类型</th><th className="p-2">原币</th><th className="p-2">人民币</th><th className="p-2">抵扣PI</th><th className="p-2">项目 / 凭证 / 说明</th><th className="p-2">操作</th></tr></thead>
+        <table className="mt-3 w-full min-w-[700px] text-left text-sm"><thead><tr className="border-b bg-slate-50 text-slate-600"><th className="p-2">日期</th><th className="p-2">类型</th><th className="p-2">原币</th><th className="p-2">人民币</th><th className="p-2">项目 / 凭证 / 说明</th><th className="p-2">操作</th></tr></thead>
           <tbody>{detail.entries.map((entry) => <tr key={entry.id} className="border-b"><td className="p-2">{entry.entry_date}</td><td className="p-2">{entry.direction === -1 ? "冲正 · " : ""}{label[entry.entry_kind]}</td>
             <td className="p-2 tabular-nums">{entry.direction === -1 ? "−" : ""}{entry.currency} {Number(entry.amount).toFixed(2)}</td>
             <td className="p-2 tabular-nums">{entry.amount_cny == null ? "未确认" : `${entry.direction === -1 ? "−" : ""}CNY ${Number(entry.amount_cny).toFixed(2)}`}</td>
-            <td className="p-2 tabular-nums">{entry.applied_order_amount == null ? "—" : `${entry.direction === -1 ? "−" : ""}${detail.order.currency} ${Number(entry.applied_order_amount).toFixed(2)}`}</td>
             <td className="p-2 text-slate-600">{[entry.receipt_fx_cny_per_unit == null ? null : `汇率 ${Number(entry.receipt_fx_cny_per_unit)}`, entry.item_name, entry.reference_number, entry.note].filter(Boolean).join(" · ") || "—"}</td>
             <td className="p-2">{entry.direction === 1 && !reversed.has(entry.id) && (entry.entry_kind === "RECEIPT" ? detail.can_record_receipt : detail.can_record_expense)
               ? <button type="button" onClick={() => { setReverseId(entry.id); setReverseReason(""); }} className="text-amber-700 hover:underline">冲正</button> : "—"}</td></tr>)}</tbody></table></div>

@@ -184,6 +184,7 @@ assert.match(ledgerView, /按PI币种/);
 assert.match(ledgerRoute, /payment_shipment_control_required,payment_account_id,status/);
 assert.match(ledgerView, /收款账户（按PI绑定）/);
 assert.doesNotMatch(ledgerView, /<select value=\{paymentAccountId\}/);
+assert.doesNotMatch(ledgerView, /<th className="p-2">抵扣PI<\/th>/);
 assert.match(ledgerRoute, /body\.payment_account_id !== paymentAccountId/);
 assert.match(ledgerView, /纯利暂估/);
 assert.match(ledgerView, /确认费用已核齐/);

@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
     const orderId = request.nextUrl.searchParams.get("order_id") || "";
     if (orderId && !uuid.test(orderId)) throw new Error("PI编号无效");
     if (!orderId) {
-      const { search, from, toExclusive, salesUserId, registrationStatus, orderStatuses, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
+      const { search, from, toExclusive, currency, salesUserId, registrationStatus, orderStatuses, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
       let query = admin.from("sales_orders")
         .select("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id,status", { count: "exact" })
         .neq("status", "DRAFT").neq("status", "CANCELLED").order("created_at", { ascending: false })
@@ -70,6 +70,7 @@ export async function GET(request: NextRequest) {
         if (salesUserId && salesUserId !== account.id) throw new Error("FORBIDDEN");
         query = query.eq("sales_user_id", account.id);
       } else if (salesUserId) query = query.eq("sales_user_id", salesUserId);
+      if (currency) query = query.eq("currency", currency);
       if (orderStatuses.length) query = query.in("status", orderStatuses);
       if (search) query = query.or(`warehouse_reference_number.ilike.%${search}%,order_number.ilike.%${search}%,customer_name_snapshot.ilike.%${search}%,customer_short_name.ilike.%${search}%`);
       if (from) query = query.gte("created_at", `${from}T00:00:00+08:00`);
