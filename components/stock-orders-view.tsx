@@ -17,7 +17,7 @@ import { COUNTRY_OPTIONS } from "@/lib/countries";
 import { downloadFilteredExport } from "@/lib/ui/download-filtered-export";
 import { RowActionItem, RowActionMenu } from "@/components/ui/row-action-menu";
 import { StockProgressCell } from "@/components/stock-progress-cell";
-import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
+import { PiPaymentStatusBadge, PiPaymentStatusHeader } from "@/components/pi-payment-status";
 import type { PiPaymentStatusView } from "@/lib/finance/pi-payment-status";
 import { STOCK_EXECUTING_STATUSES, type StockProgress } from "@/lib/stock-progress";
 import { batchExportFilename, documentExportFilename } from "@/lib/export-file-name";
@@ -156,7 +156,7 @@ export function StockOrdersView({initialFilters={},canFilterOwner=false}:{initia
           <th className="px-4 py-3 font-medium">目的国家</th>
           <SortHeader label="流程状态" column="status"/>
           <th className="w-[360px] min-w-[352px] px-4 py-3 font-medium">备货进度</th>
-          <th className="whitespace-nowrap px-3 py-3 font-medium">发货状态</th>
+          <th className="whitespace-nowrap px-3 py-3 font-medium"><PiPaymentStatusHeader/></th>
           <th className="px-4 py-3 font-medium">所属销售员</th>
           <th className="px-4 py-3 font-medium">制单人</th>
           <SortHeader label="创建时间" column="created_at"/>

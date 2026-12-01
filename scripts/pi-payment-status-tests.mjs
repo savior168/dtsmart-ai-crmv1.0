@@ -49,7 +49,13 @@ for (const view of ["stock-orders-view", "stock-order-detail-view"]) {
 }
 const paymentBadge = readFileSync(new URL("../components/pi-payment-status.tsx", import.meta.url), "utf8");
 assert.match(paymentBadge, /LEGACY: "历史单"/);
-assert.match(paymentBadge, /UNRECORDED: "未登记", ZERO: "未到账"/);
+assert.match(paymentBadge, /UNRECORDED: "回款未登记", ZERO: "未到账"/);
+for (const label of ["回款未登记", "未到账", "暂不可发", "限额可发", "可发", "待核对", "历史单", "未生效／未核算"]) {
+  assert.ok(paymentBadge.includes(`${label}：`), `${label} must be explained in the status header`);
+}
+for (const view of ["orders-view", "stock-orders-view"]) {
+  assert.match(readFileSync(new URL(`../components/${view}.tsx`, import.meta.url), "utf8"), /<PiPaymentStatusHeader\/>/);
+}
 assert.match(paymentBadge, /payment\.state === "PARTIAL" \|\| payment\.state === "PARTIAL_BLOCKED"/);
 assert.doesNotMatch(paymentBadge, />到账 \{payment\.rate\.toFixed/);
 for (const route of ["stock-orders/route.ts", "stock-orders/[id]/route.ts"]) {

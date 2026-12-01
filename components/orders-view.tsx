@@ -17,7 +17,7 @@ import { CountryLabel } from "@/components/country-label";
 import { downloadFilteredExport } from "@/lib/ui/download-filtered-export";
 import { RowActionItem, RowActionMenu } from "@/components/ui/row-action-menu";
 import { StockProgressCell } from "@/components/stock-progress-cell";
-import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
+import { PiPaymentStatusBadge, PiPaymentStatusHeader } from "@/components/pi-payment-status";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { PI_EXECUTING_STATUSES, piOrderStatusLabel } from "@/lib/stock-progress";
 import { CompactDateRange } from "@/components/ui/compact-date-range";
@@ -298,7 +298,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                     <SortHeader label="总金额" column="amount"/>
                     <SortHeader label="流程状态" column="status" className="min-w-[150px] whitespace-nowrap"/>
                     <th className="w-[360px] min-w-[352px] px-4 py-3 font-medium">备货进度</th>
-                    <th className="whitespace-nowrap px-3 py-3 font-medium">发货状态</th>
+                    <th className="whitespace-nowrap px-3 py-3 font-medium"><PiPaymentStatusHeader/></th>
                     <th className="min-w-[96px] whitespace-nowrap px-4 py-3 font-medium">所属销售员</th>
                     <th className="min-w-[96px] whitespace-nowrap px-4 py-3 font-medium">制单人</th>
                     <SortHeader label="创建时间" column="created_at"/>
