@@ -13,6 +13,8 @@ assert.equal(assessPiPayment(order, [receipt(100), receipt(100, -1)]).state, "ZE
 assert.equal(assessPiPayment(order, [receipt(100), receipt(30, -1)]).state, "PARTIAL");
 assert.equal(assessPiPayment({ ...order, total_amount: 125 }, [receipt(100)]).state, "PARTIAL");
 assert.equal(assessPiPayment(order, [{ ...receipt(100), currency: "CNY" }]).state, "INVALID");
+assert.equal(assessPiPayment(order, [{ ...receipt(80), currency: "CNY", receipt_fx_order_per_unit: 0.8 }]).state, "PARTIAL");
+assert.equal(assessPiPayment(order, [receipt(40), { ...receipt(60), currency: "EUR", receipt_fx_order_per_unit: 1.2 }]).state, "PAID");
 assert.equal(assessPiPayment({ ...order, payment_shipment_control_required: false }, []).state, "LEGACY");
 assert.equal(assessPiPayment({ ...order, payment_shipment_control_required: false }, [receipt(35)]).state, "LEGACY");
 assert.equal(assessPiPayment({ ...order, created_at: "2026-11-30T23:59:59+08:00" }, []).state, "LEGACY");

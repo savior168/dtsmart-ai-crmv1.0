@@ -105,6 +105,7 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "orders.edit", label: "修改本人订单", group: "销售管理", description: "修改本人PI草稿或历史订单说明", kind: "ACTION" },
   { code: "orders.cost_review", label: "复核本人创建PI的销售成本", group: "销售管理", description: "整单交货代后，仅创建该PI的销售员、主管或跟单员可逐项修正销售预估成本；不显示实际采购价", kind: "ACTION" },
   { code: "orders.delete_draft", label: "删除未提交PI草稿", group: "销售管理", description: "仅有授权且属于本人创建范围、从未提交仓库的PI草稿可删除；已提交历史不可删除", kind: "ACTION" },
+  { code: "orders.delete_cancelled", label: "删除已取消PI", group: "销售管理", description: "默认仅管理员；可授权给角色或用户。只从PI列表移除，备货及审计记录保留", kind: "ACTION" },
   { code: "orders.cancel", label: "取消本人订单", group: "销售管理", description: "仅有授权且属于本人可操作范围的未结束订单可取消，并填写原因联动备货单", kind: "ACTION" },
   { code: "orders.export", label: "导出销售订单", group: "销售管理", description: "导出允许范围内的订单明细", kind: "ACTION" },
 

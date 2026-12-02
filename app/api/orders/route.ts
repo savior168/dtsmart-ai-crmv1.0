@@ -76,6 +76,7 @@ export async function GET(request: NextRequest) {
         )
         .order(SORT_COLUMNS[sortBy as keyof typeof SORT_COLUMNS], { ascending: sortDir === "asc" })
         .order("id", { ascending: true })
+        .is("deleted_at", null)
         .range(rangeStart, rangeEnd);
       if (["ORDER_CLERK", "FINANCE"].includes(account.role)) query = query.eq("confirmation_method", "DIRECT_PI");
       if (ownerId) query = query.eq("sales_user_id", ownerId);
@@ -223,6 +224,10 @@ export async function GET(request: NextRequest) {
           (item.prepared_by || item.sales_user_id) === account.id &&
           item.confirmation_method === "DIRECT_PI" && item.status === "DRAFT" &&
           item.confirmed_at === null && !stockByOrderId.has(item.id),
+        can_delete_cancelled: hasPermission(account, "orders.delete_cancelled") &&
+          (hasPermission(account, "orders.data_all") ||
+            (item.prepared_by || item.sales_user_id) === account.id) &&
+          item.confirmation_method === "DIRECT_PI" && item.status === "CANCELLED",
       })),
       count: count || 0,
       page,

@@ -34,6 +34,7 @@ type Row = {
   confirmation_method: string | null;
   pi_revision: number;
   can_delete_draft: boolean;
+  can_delete_cancelled: boolean;
   customer_short_name: string;
   customer_name: string | null;
   customer_detail_id: string | null;
@@ -125,18 +126,19 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
     if (!deleting || deleteBusy) return;
     setDeleteBusy(true);
     try {
-      const response = await fetch(`/api/orders/${deleting.id}`, {
-        method: "DELETE",
+      const cancelled = deleting.status === "CANCELLED";
+      const response = await fetch(cancelled ? `/api/orders/${deleting.id}/delete-cancelled` : `/api/orders/${deleting.id}`, {
+        method: cancelled ? "POST" : "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ revision: deleting.pi_revision }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "删除PI草稿失败");
+      if (!response.ok) throw new Error(body.error || "删除PI失败");
       setDeleting(null);
       if (data.length === 1 && page > 1) setPage(page - 1);
       else await load();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "删除PI草稿失败");
+      setError(error instanceof Error ? error.message : "删除PI失败");
       setDeleting(null);
     } finally {
       setDeleteBusy(false);
@@ -326,7 +328,9 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                           {row.currency} {Number(row.total_amount).toFixed(2)}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3"><AppStatusBadge status={row.status}>{statusLabel}</AppStatusBadge></td>
-                        <td className="min-w-[352px] px-4 py-3">{row.confirmation_method === "DIRECT_PI" && row.status === "DRAFT"
+                        <td className="min-w-[352px] px-4 py-3">{row.status === "CANCELLED" && stock
+                          ? <><span className="mb-1 block text-xs text-slate-500">已取消 · 取消前备货记录</span><StockProgressCell progress={stock.progress}/></>
+                          : row.confirmation_method === "DIRECT_PI" && row.status === "DRAFT"
                           ? <span className="text-xs text-slate-500">{stock ? "已撤回（历史）" : "未提交"}</span>
                           : stock ? <StockProgressCell progress={stock.progress}/> : "—"}</td>
                         <td className="px-3 py-3"><PiPaymentStatusBadge payment={row.payment_status} inactive={["DRAFT", "CANCELLED"].includes(row.status)} showRate/></td>
@@ -342,6 +346,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                               {canPreview && row.confirmation_method === "DIRECT_PI" ? <RowActionItem onClick={() => router.push(`/orders/${row.id}/preview`)}>预览{row.status === "DRAFT" ? "草稿" : " / 打印"}</RowActionItem> : null}
                               {canExport && row.confirmation_method === "DIRECT_PI" && !["DRAFT","CANCELLED"].includes(row.status) ? <><RowActionItem disabled={singleExportId !== null} onClick={() => void exportOne(row)}>{singleExportId === row.id ? "导出中…" : "导出 Excel"}</RowActionItem><RowActionItem onClick={() => window.open(`/orders/${row.id}/preview?export=pdf`, "_blank", "noopener,noreferrer")}>导出 PDF</RowActionItem></> : null}
                               {row.can_delete_draft ? <RowActionItem tone="danger" onClick={() => setDeleting(row)}>删除草稿</RowActionItem> : null}
+                              {row.can_delete_cancelled ? <RowActionItem tone="danger" onClick={() => setDeleting(row)}>删除已取消PI</RowActionItem> : null}
                             </RowActionMenu>
                           </div>
                         </td>
@@ -360,7 +365,9 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
           )}
           <AppPagination page={page} pageSize={pageSize} total={count} itemLabel="张订单" onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }}/>
         </section>
-        <ConfirmDialog open={Boolean(deleting)} title="删除未提交的PI草稿" description={`确认删除订单 ${deleting?.warehouse_reference_number || deleting?.order_number || ""} 及产品明细？仅从未提交仓库的草稿可删除，删除后无法恢复。`} confirmLabel="确认删除" danger busy={deleteBusy} onCancel={() => { if (!deleteBusy) setDeleting(null); }} onConfirm={() => void deleteDraft()}/>
+        <ConfirmDialog open={Boolean(deleting)} title={deleting?.status === "CANCELLED" ? "删除已取消PI" : "删除未提交的PI草稿"} description={deleting?.status === "CANCELLED"
+          ? `确认将 ${deleting.warehouse_reference_number || deleting.order_number} 从PI列表移除？关联备货和审计历史仍保留，原单号不可重用。`
+          : `确认删除订单 ${deleting?.warehouse_reference_number || deleting?.order_number || ""} 及产品明细？仅从未提交仓库的草稿可删除，删除后无法恢复。`} confirmLabel="确认删除" danger busy={deleteBusy} onCancel={() => { if (!deleteBusy) setDeleting(null); }} onConfirm={() => void deleteDraft()}/>
       </div>
     </main>
   );

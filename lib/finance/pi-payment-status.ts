@@ -9,14 +9,16 @@ export type PiPaymentStatusView = Pick<PiPaymentStatus, "state"> & { rate?: numb
 
 export const PI_PAYMENT_HANDOFF_CUTOFF = "2026-11-30T16:00:00.000Z"; // 2026-12-01 00:00 Asia/Shanghai
 type Order = { id: string; currency: string; total_amount: number; created_at: string; payment_shipment_control_required: boolean };
-type Receipt = { sales_order_id: string; currency: string; direction: number; applied_order_amount: number | null };
+type Receipt = { sales_order_id: string; currency: string; direction: number; applied_order_amount: number | null;
+  receipt_fx_order_per_unit?: number | null };
 
 export function assessPiPayment(order: Order, receipts: Receipt[], allowPartialPaidHandoff = true): PiPaymentStatus {
   const total = Math.round(Number(order.total_amount) * 100);
   const createdAt = new Date(order.created_at).getTime();
   const historical = Number.isFinite(createdAt) && createdAt < Date.parse(PI_PAYMENT_HANDOFF_CUTOFF);
   const invalid = !Number.isSafeInteger(total) || total <= 0
-    || receipts.some((receipt) => receipt.currency !== order.currency
+    || receipts.some((receipt) => receipt.currency !== order.currency && !(Number(receipt.receipt_fx_order_per_unit) > 0)
+      || receipt.currency === order.currency && receipt.receipt_fx_order_per_unit != null
       || ![1, -1].includes(Number(receipt.direction))
       || receipt.applied_order_amount === null
       || !Number.isFinite(Number(receipt.applied_order_amount))

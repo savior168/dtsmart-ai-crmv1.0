@@ -42,10 +42,10 @@ assert.match(ledgerView, /role="dialog" aria-modal="true" aria-labelledby="pi-fi
 assert.match(ledgerView, /if \(id && id === selectedId\) return/);
 assert.doesNotMatch(ledgerView, /scrollIntoView/);
 assert.match(ledgerView, /await loadDetail\(detail\.order\.id\);\s*await refreshOrders\(\)/);
-assert.match(ledgerApi, /canRecordReceipt && order\.payment_account_id \? admin\.from\("pi_payment_accounts"\)/);
-assert.match(ledgerApi, /\.eq\("id", order\.payment_account_id\)\.maybeSingle\(\)/);
-assert.match(ledgerApi, /body\.payment_account_id !== paymentAccountId/);
-assert.match(ledgerApi, /\.eq\("id", paymentAccountId\)\.eq\("currency", currency\)\.maybeSingle\(\)/);
+assert.match(ledgerApi, /admin\.from\("pi_payment_accounts"\)\s*\.select\("id,label,currency,active"\)/);
+assert.match(ledgerApi, /\.select\("id,label,currency,active"\)\.order\("label"\)/);
+assert.match(ledgerApi, /if \(kind === "RECEIPT" && \(!paymentAccountId \|\| !uuid\.test\(paymentAccountId\)\)\)/);
+assert.match(ledgerApi, /\.eq\("id", paymentAccountId\)\.eq\("currency", currency\)\.eq\("active", true\)\.maybeSingle\(\)/);
 assert.match(ledgerApi, /warehouse_reference_number\.ilike\.%(?:\$\{search\})%/);
 assert.match(ledgerApi, /\.select\("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id,status"/);
 assert.match(ledgerApi, /customer_name_snapshot\.ilike\.%(?:\$\{search\})%/);

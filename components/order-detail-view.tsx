@@ -123,6 +123,7 @@ type Payload = {
   can_adjust_fees: boolean;
   can_edit_draft: boolean;
   can_delete_draft: boolean;
+  can_delete_cancelled: boolean;
   can_submit: boolean;
   can_recall: boolean;
   can_edit: boolean;
@@ -263,8 +264,9 @@ export function OrderDetailView({ id }: { id: string }) {
   async function deleteDraft() {
     if (!data) return;
     setBusy(true);
-    const response = await fetch(`/api/orders/${id}`, {
-      method: "DELETE",
+    const cancelled = data.order.status === "CANCELLED";
+    const response = await fetch(cancelled ? `/api/orders/${id}/delete-cancelled` : `/api/orders/${id}`, {
+      method: cancelled ? "POST" : "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ revision: data.order.pi_revision }),
     });
@@ -272,7 +274,7 @@ export function OrderDetailView({ id }: { id: string }) {
     setBusy(false);
     setDeleteOpen(false);
     if (!response.ok) {
-      setError(body.error || "删除PI草稿失败");
+      setError(body.error || "删除PI失败");
       return;
     }
     router.push("/orders");
@@ -384,6 +386,7 @@ export function OrderDetailView({ id }: { id: string }) {
             </Link> : null}
             {data.can_edit_draft ? <Link href={`/orders/${id}/edit`} className="h-9 rounded-lg border px-3 py-2 text-sm text-blue-700">修改PI草稿及商品</Link> : null}
             {data.can_delete_draft ? <button type="button" disabled={busy} onClick={() => setDeleteOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm text-rose-700 disabled:opacity-50"><Trash2 size={15}/>删除未提交草稿</button> : null}
+            {data.can_delete_cancelled ? <button type="button" disabled={busy} onClick={() => setDeleteOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm text-rose-700 disabled:opacity-50"><Trash2 size={15}/>删除已取消PI</button> : null}
             {data.can_submit ? <button type="button" disabled={busy} onClick={() => void patch(`/api/orders/${id}/submit`, { revision: o.pi_revision }, "POST")} className="h-9 rounded-lg bg-blue-600 px-3 text-sm text-white disabled:opacity-50">确认PI并生成备货单</button> : null}
             {data.can_recall ? <button type="button" disabled={busy} onClick={() => setRecallOpen(true)} className="h-9 rounded-lg border border-amber-300 px-3 text-sm text-amber-800">撤回修改</button> : null}
           </div>
@@ -597,9 +600,11 @@ export function OrderDetailView({ id }: { id: string }) {
             <DialogActions busy={busy} onCancel={() => setPriceCorrection(null)} confirmLabel="确认更正并留痕" />
           </form> : null}
         </AppDialog>
-        <AppDialog open={deleteOpen} title="删除未提交的PI草稿" description="仅从未提交过、也未生成备货单的草稿可删除；删除后无法恢复。" onClose={() => setDeleteOpen(false)} width="max-w-md">
-          <p className="text-sm text-slate-700">确认删除 PI {o.order_number} 及其产品明细吗？</p>
-          <form onSubmit={(event) => { event.preventDefault(); void deleteDraft(); }}><DialogActions busy={busy} onCancel={() => setDeleteOpen(false)} confirmLabel="确认删除草稿" tone="danger"/></form>
+        <AppDialog open={deleteOpen} title={o.status === "CANCELLED" ? "删除已取消PI" : "删除未提交的PI草稿"} description={o.status === "CANCELLED"
+          ? "从PI列表移除；关联备货与审计记录保留供追溯，原单号不可重用。"
+          : "仅从未提交过、也未生成备货单的草稿可删除；删除后无法恢复。"} onClose={() => setDeleteOpen(false)} width="max-w-md">
+          <p className="text-sm text-slate-700">确认删除 PI {o.order_number} 吗？</p>
+          <form onSubmit={(event) => { event.preventDefault(); void deleteDraft(); }}><DialogActions busy={busy} onCancel={() => setDeleteOpen(false)} confirmLabel="确认删除" tone="danger"/></form>
         </AppDialog>
         <AppDialog open={cancelOpen} title="取消销售订单" description="订单和关联备货单将同步取消；客户阶段会按剩余的有效报价或意向凭证自动回退。" onClose={()=>setCancelOpen(false)} width="max-w-md">
           <label className="text-sm font-medium text-slate-700">真实取消原因<textarea autoFocus required value={cancelReason} onChange={event=>setCancelReason(event.target.value)} rows={4} className="mt-2 w-full rounded-lg border border-slate-200 p-3 text-sm" placeholder="请输入客户取消、内容变更或其他真实原因"/></label>

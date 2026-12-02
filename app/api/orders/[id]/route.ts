@@ -190,6 +190,10 @@ export async function GET(
       can_delete_draft: writable &&
         hasPermission(account, "orders.delete_draft") && order.data.confirmation_method === "DIRECT_PI" &&
         order.data.status === "DRAFT" && order.data.confirmed_at === null && !stock.data,
+      can_delete_cancelled: hasPermission(account, "orders.delete_cancelled") &&
+        (hasPermission(account, "orders.data_all") || writable) &&
+        order.data.confirmation_method === "DIRECT_PI" && order.data.status === "CANCELLED" &&
+        order.data.deleted_at === null,
       can_submit: writable && hasPermission(account, "orders.create") && order.data.confirmation_method === "DIRECT_PI" && order.data.status === "DRAFT",
       can_recall: writable && hasPermission(account, "orders.edit") && order.data.confirmation_method === "DIRECT_PI" && order.data.status === "WAITING_STOCK" && stock.data?.status === "WAITING",
       can_edit:

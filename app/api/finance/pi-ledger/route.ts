@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authErrorStatus, hasPermission, requirePermission } from "@/lib/auth/current-user";
 import { piFinanceMonth, summarizePiFinance, type PiCostSource, type PiFinanceEntry } from "@/lib/finance/pi-finance";
-import { convertPiReceiptToCny } from "@/lib/finance/pi-receipt-fx";
+import { convertPiReceipt } from "@/lib/finance/pi-receipt-fx";
 import { loadPiCostReviewHash } from "@/lib/finance/pi-cost-review";
 import { parsePiLedgerSearch } from "@/lib/finance/pi-ledger-search";
 import { piRegistrationStatus } from "@/lib/finance/pi-registration-status";
@@ -22,7 +22,7 @@ async function insertEntry(admin: ReturnType<typeof createAdminClient>, row: Rec
   const { data, error } = await admin.from("pi_finance_entries").insert(row).select("id").single();
   if (!error) return data;
   if (error.code !== "23505") throw error;
-  const existing = await admin.from("pi_finance_entries").select("id,created_by,sales_order_id,entry_kind,entry_date,currency,direction,reverses_entry_id,amount,amount_cny,receipt_fx_cny_per_unit,applied_order_amount,payment_account_id,reference_number,item_name,note")
+  const existing = await admin.from("pi_finance_entries").select("id,created_by,sales_order_id,entry_kind,entry_date,currency,direction,reverses_entry_id,amount,amount_cny,receipt_fx_cny_per_unit,receipt_fx_order_per_unit,applied_order_amount,payment_account_id,reference_number,item_name,note")
     .eq("request_id", String(row.request_id)).maybeSingle();
   if (existing.error) throw existing.error;
   const saved = existing.data;
@@ -33,6 +33,7 @@ async function insertEntry(admin: ReturnType<typeof createAdminClient>, row: Rec
     && Number(saved.amount) === Number(row.amount)
     && (saved.amount_cny == null ? null : Number(saved.amount_cny)) === (row.amount_cny ?? null)
     && (saved.receipt_fx_cny_per_unit == null ? null : Number(saved.receipt_fx_cny_per_unit)) === (row.receipt_fx_cny_per_unit == null ? null : Number(row.receipt_fx_cny_per_unit))
+    && (saved.receipt_fx_order_per_unit == null ? null : Number(saved.receipt_fx_order_per_unit)) === (row.receipt_fx_order_per_unit == null ? null : Number(row.receipt_fx_order_per_unit))
     && Number(saved.applied_order_amount || 0) === Number(row.applied_order_amount || 0)
     && saved.payment_account_id === (row.payment_account_id ?? null)
     && saved.reference_number === (row.reference_number ?? null)
@@ -230,10 +231,11 @@ export async function GET(request: NextRequest) {
         .in("stock_order_item_id", lineIds.slice(chunk * 50, chunk * 50 + 50))
         .order("id").range(offset, offset + 999))));
     const entriesPromise = readAll<PiFinanceEntry & { id: string; request_id: string; entry_date: string;
-      currency: string; amount: number; payment_account_id: string | null; reference_number: string | null;
+      currency: string; amount: number; receipt_fx_order_per_unit: number | null;
+      payment_account_id: string | null; reference_number: string | null;
       item_name: string | null; note: string | null; reverses_entry_id: string | null;
       created_by: string; created_at: string }>((offset) => admin.from("pi_finance_entries")
-      .select("id,request_id,entry_kind,entry_date,currency,amount,amount_cny,receipt_fx_cny_per_unit,applied_order_amount,payment_account_id,reference_number,item_name,note,direction,reverses_entry_id,created_by,created_at")
+      .select("id,request_id,entry_kind,entry_date,currency,amount,amount_cny,receipt_fx_cny_per_unit,receipt_fx_order_per_unit,applied_order_amount,payment_account_id,reference_number,item_name,note,direction,reverses_entry_id,created_by,created_at")
       .eq("sales_order_id", orderId).order("created_at", { ascending: true }).order("id")
       .range(offset, offset + 999));
     const canRecordReceipt = hasPermission(account, "finance.receipts.manage");
@@ -241,8 +243,8 @@ export async function GET(request: NextRequest) {
       piLinesPromise,
       sourcesPromise,
       entriesPromise,
-      canRecordReceipt && order.payment_account_id ? admin.from("pi_payment_accounts")
-        .select("id,label,currency,active").eq("id", order.payment_account_id).maybeSingle() : Promise.resolve(null),
+      admin.from("pi_payment_accounts")
+        .select("id,label,currency,active").order("label"),
       admin.from("pi_shipment_policy").select("allow_partial_paid_handoff").eq("id", true).single(),
       reviewHashPromise,
       admin.from("pi_finance_cost_reviews").select("snapshot_hash,reviewed_at").eq("sales_order_id", orderId)
@@ -273,7 +275,8 @@ export async function GET(request: NextRequest) {
       total_amount: Number(order.total_amount), created_at: order.created_at,
       payment_shipment_control_required: order.payment_shipment_control_required }, entries.filter((entry) => entry.entry_kind === "RECEIPT")
       .map((entry) => ({ sales_order_id: order.id, currency: entry.currency,
-        direction: Number(entry.direction), applied_order_amount: entry.applied_order_amount })),
+        direction: Number(entry.direction), applied_order_amount: entry.applied_order_amount,
+        receipt_fx_order_per_unit: entry.receipt_fx_order_per_unit })),
       shipmentPolicy.allow_partial_paid_handoff);
     const { data: latestReview, error: reviewError } = reviewResult;
     if (reviewError) throw reviewError;
@@ -298,7 +301,7 @@ export async function GET(request: NextRequest) {
     }) : summary;
     const activeAdjustment = reviewedSummary.commission_reference_cny !== null && commissionAdjustment?.snapshot_hash === reviewHash
       ? commissionAdjustment : null;
-    return NextResponse.json({ order, entries, payment_accounts: accounts?.data ? [accounts.data] : [], payment_status: paymentStatus,
+    return NextResponse.json({ order, entries, payment_accounts: accounts?.data || [], payment_status: paymentStatus,
       commission_adjustment: activeAdjustment,
       settlement_month: settlement?.settlement_month?.slice(0, 7) || piFinanceMonth(order.confirmed_at || order.created_at),
       settlement_updated_at: settlement?.updated_at || null,
@@ -427,6 +430,7 @@ export async function POST(request: NextRequest) {
         request_id: requestId, sales_order_id: original.sales_order_id, entry_kind: original.entry_kind,
         entry_date: new Date().toISOString().slice(0, 10), currency: original.currency,
         amount: original.amount, amount_cny: original.amount_cny, receipt_fx_cny_per_unit: original.receipt_fx_cny_per_unit,
+        receipt_fx_order_per_unit: original.receipt_fx_order_per_unit,
         applied_order_amount: original.applied_order_amount, payment_account_id: original.payment_account_id,
         reference_number: original.reference_number, item_name: original.item_name,
         note: reason, direction: -1, reverses_entry_id: original.id, created_by: account.id,
@@ -445,13 +449,11 @@ export async function POST(request: NextRequest) {
     const note = String(body.note || "").trim();
     const amount = body.amount;
     const receiptFx = kind === "RECEIPT" && currency !== "CNY" ? String(body.receipt_fx_cny_per_unit ?? "") : null;
-    const amountCny = kind === "RECEIPT" && currency !== "CNY"
-      ? convertPiReceiptToCny(Number(amount), receiptFx) : body.amount_cny;
-    const applied = body.applied_order_amount;
+    const amountCny = kind === "RECEIPT" ? currency === "CNY" ? amount
+      : convertPiReceipt(Number(amount), receiptFx) : body.amount_cny;
     if (!uuid.test(orderId) || !uuid.test(requestId) || !date.test(entryDate)
       || !currencyCode.test(currency) || !money(amount)
       || note.length > 500 || reference.length > 120
-      || kind === "RECEIPT" && !money(applied)
       || kind === "OTHER_COST" && (itemName.length < 2 || itemName.length > 100)
       || kind !== "OTHER_COST" && itemName.length > 0) throw new Error("请填写有效的日期、金额、币种及费用项目");
     const { data: order, error: orderError } = await admin.from("sales_orders")
@@ -459,31 +461,29 @@ export async function POST(request: NextRequest) {
     if (orderError) throw orderError;
     if (!order || order.status === "CANCELLED") throw new Error("PI不存在或已取消");
     if (!hasPermission(account, "finance.ledger.data_all") && order.sales_user_id !== account.id) throw new Error("FORBIDDEN");
-    if (kind === "RECEIPT" && (currency !== order.currency || applied !== amount)) {
-      throw new Error(`客户回款须按PI币种 ${order.currency} 登记，抵扣金额须与本次回款原币金额一致`);
-    }
-    if (kind === "RECEIPT" && order.currency !== "CNY" && (amountCny === null || !money(amountCny))) {
+    const orderFx = kind === "RECEIPT" && currency !== order.currency
+      ? order.currency === "CNY" ? receiptFx : String(body.receipt_fx_order_per_unit ?? "") : null;
+    const applied = kind === "RECEIPT" ? currency === order.currency ? amount
+      : order.currency === "CNY" ? amountCny : convertPiReceipt(Number(amount), orderFx) : null;
+    if (kind === "RECEIPT" && !money(applied)) throw new Error("本笔回款抵扣PI的金额无效，请核对汇率");
+    if (kind === "RECEIPT" && currency !== "CNY" && (amountCny === null || !money(amountCny))) {
       throw new Error("外币回款须填写有效的本笔收款汇率，折算人民币金额须大于零");
-    }
-    if (kind === "RECEIPT" && order.currency === "CNY" && amountCny !== amount) {
-      throw new Error("人民币PI的实际到账人民币金额须与本次回款金额一致");
     }
     if (kind !== "RECEIPT" && (currency !== "CNY" || !money(amountCny) || amountCny !== amount)) {
       throw new Error("国际物流费和报销费用须按人民币金额登记");
     }
-    const paymentAccountId = kind === "RECEIPT" ? order.payment_account_id : null;
-    if (kind === "RECEIPT" && body.payment_account_id != null && body.payment_account_id !== paymentAccountId) {
-      throw new Error("收款账户须与PI绑定账户一致");
-    }
+    const paymentAccountId = kind === "RECEIPT" ? String(body.payment_account_id || "") : null;
+    if (kind === "RECEIPT" && (!paymentAccountId || !uuid.test(paymentAccountId))) throw new Error("请选择实际到账账户");
     if (paymentAccountId) {
       const { data: paymentAccount, error } = await admin.from("pi_payment_accounts")
-        .select("id").eq("id", paymentAccountId).eq("currency", currency).maybeSingle();
+        .select("id").eq("id", paymentAccountId).eq("currency", currency).eq("active", true).maybeSingle();
       if (error) throw error;
-      if (!paymentAccount) throw new Error("PI绑定收款账户不存在或币种不符，请先核对PI");
+      if (!paymentAccount) throw new Error("收款账户未启用或币种与实际入账不符");
     }
     const data = await insertEntry(admin, {
       request_id: requestId, sales_order_id: orderId, entry_kind: kind, entry_date: entryDate,
       currency, amount, amount_cny: amountCny, receipt_fx_cny_per_unit: receiptFx,
+      receipt_fx_order_per_unit: orderFx,
       applied_order_amount: kind === "RECEIPT" ? applied : null,
       payment_account_id: paymentAccountId, reference_number: reference || null,
       item_name: kind === "OTHER_COST" ? itemName : null, note: note || null,

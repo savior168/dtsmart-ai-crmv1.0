@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { piFinanceMonth, summarizePiFinance } from "../lib/finance/pi-finance.ts";
-import { convertPiReceiptToCny } from "../lib/finance/pi-receipt-fx.ts";
+import { convertPiReceipt, convertPiReceiptToCny } from "../lib/finance/pi-receipt-fx.ts";
 import { piCostReviewHash } from "../lib/finance/pi-cost-review-hash.ts";
 import { evaluatePermission } from "../lib/auth/permissions.ts";
 import { piRegistrationStatus } from "../lib/finance/pi-registration-status.ts";
@@ -61,6 +61,9 @@ assert.equal(convertPiReceiptToCny(1000, "0.0048470000"), 4.85);
 assert.equal(convertPiReceiptToCny(100, "6.48"), 648);
 assert.equal(convertPiReceiptToCny(1, "0.001"), null);
 assert.equal(convertPiReceiptToCny(1000, "1e-3"), null);
+assert.equal(convertPiReceipt(100, "0.85"), 85);
+assert.equal(convertPiReceipt(100, "7.25"), 725);
+assert.equal(convertPiReceipt(100, "0"), null);
 
 const reversed = finance({ entries: [
   { entry_kind: "RECEIPT", direction: 1, amount_cny: 390, applied_order_amount: 400 },
@@ -140,14 +143,13 @@ assert.equal(evaluatePermission(account("SALES", ["finance.ledger.view"]), "fina
 
 const ledgerRoute = readFileSync(new URL("../app/api/finance/pi-ledger/route.ts", import.meta.url), "utf8");
 const ledgerView = readFileSync(new URL("../components/pi-finance-ledger.tsx", import.meta.url), "utf8");
-assert.match(ledgerRoute, /kind === "RECEIPT" && \(currency !== order\.currency \|\| applied !== amount\)/);
+assert.match(ledgerRoute, /currency !== order\.currency/);
 assert.match(ledgerRoute, /\.from\("sales_order_items"\)\.select\("sales_order_id,quantity,estimated_unit_cost_cny"\)/);
 assert.match(ledgerRoute, /\.from\("sales_order_items"\)\.select\("quantity,estimated_unit_cost_cny"\)/);
-assert.match(ledgerRoute, /kind === "RECEIPT" && order\.currency === "CNY" && amountCny !== amount/);
-assert.match(ledgerView, /applied_order_amount: kind === "RECEIPT" \? Number\(amount\) : null/);
-assert.match(ledgerView, /amount_cny: kind === "RECEIPT" && detail\.order\.currency !== "CNY" \? null : Number\(amount\)/);
-assert.match(ledgerRoute, /convertPiReceiptToCny\(Number\(amount\), receiptFx\)/);
-assert.match(ledgerView, /收款汇率（1 \{detail\.order\.currency\} = CNY）/);
+assert.match(ledgerRoute, /order\.currency === "CNY" \? receiptFx/);
+assert.match(ledgerRoute, /convertPiReceipt\(Number\(amount\), orderFx\)/);
+assert.match(ledgerView, /receipt_fx_order_per_unit:/);
+assert.match(ledgerView, /人民币折算汇率/);
 assert.match(ledgerRoute, /kind !== "RECEIPT" && \(currency !== "CNY" \|\| !money\(amountCny\) \|\| amountCny !== amount\)/);
 assert.doesNotMatch(ledgerView, /折算人民币金额（CNY）<input/);
 assert.match(ledgerRoute, /"ADJUST_COMMISSION"/);
@@ -160,8 +162,16 @@ assert.match(currencyMigration, /pi_finance_commission_adjustments/);
 const fxGuardMigration = readFileSync(new URL("../supabase/migrations/20261201033747_pi_receipt_fx_integrity_guard.sql", import.meta.url), "utf8");
 assert.match(fxGuardMigration, /receipt_fx_cny_per_unit is not null and amount_cny is not null/);
 assert.match(fxGuardMigration, /amount_cny = round\(amount \* receipt_fx_cny_per_unit, 2\)/);
+const crossCurrencyMigration = readFileSync(new URL("../supabase/migrations/20261202010000_pi_cross_currency_receipts.sql", import.meta.url), "utf8");
+assert.match(crossCurrencyMigration, /add column receipt_fx_order_per_unit/);
+assert.match(crossCurrencyMigration, /account_currency <> new\.currency/);
+assert.match(crossCurrencyMigration, /new\.applied_order_amount is distinct from/);
+assert.match(crossCurrencyMigration, /pi_currency = 'CNY' and new\.applied_order_amount is distinct from new\.amount_cny/);
+assert.match(crossCurrencyMigration, /perform 1 from public\.stock_orders where sales_order_id = new\.sales_order_id for update/);
+assert.match(ledgerRoute, /receipt_fx_order_per_unit: original\.receipt_fx_order_per_unit/);
+assert.match(ledgerRoute, /order\.currency === "CNY" \? amountCny : convertPiReceipt/);
 assert.match(ledgerRoute, /sourceChunks, entries, accounts, policyResult, reviewHash, reviewResult, settlementResult, commissionResult\] = await Promise\.all/);
-assert.match(ledgerView, /currency: kind === "RECEIPT" \? detail\.order\.currency : "CNY"/);
+assert.match(ledgerView, /currency: kind === "RECEIPT" \? receiptCurrency : "CNY"/);
 assert.match(ledgerView, /<th className="px-3 py-2">PI金额<\/th><th className="px-3 py-2">实收<\/th><th className="px-3 py-2">待收<\/th>/);
 assert.doesNotMatch(ledgerView, /<th[^>]*>PI销售额 CNY<\/th>|<th[^>]*>实收 CNY<\/th>/);
 assert.doesNotMatch(ledgerView, /<td className="px-3 py-2">\{amountText\(order\.total_cny\)\}<\/td>/);
@@ -180,12 +190,12 @@ assert.match(ledgerView, /const cnyColumnText = \(value: number \| null\) => val
 assert.match(ledgerView, /value\.slice\(0, 7\)\.replace\("-", "\/"\)/);
 assert.match(ledgerView, /<th className="px-3 py-2">毛利润（率）<\/th>/);
 assert.match(ledgerView, /<th className="px-3 py-2">纯利润（率）<\/th>/);
-assert.match(ledgerView, /按PI币种/);
+assert.match(ledgerView, /实际入账币种/);
 assert.match(ledgerRoute, /payment_shipment_control_required,payment_account_id,status/);
-assert.match(ledgerView, /收款账户（按PI绑定）/);
-assert.doesNotMatch(ledgerView, /<select value=\{paymentAccountId\}/);
-assert.doesNotMatch(ledgerView, /<th className="p-2">抵扣PI<\/th>/);
-assert.match(ledgerRoute, /body\.payment_account_id !== paymentAccountId/);
+assert.match(ledgerView, /实际到账账户/);
+assert.match(ledgerView, /<select required value=\{paymentAccountId\}/);
+assert.match(ledgerView, /<th className="p-2">抵扣PI<\/th>/);
+assert.match(ledgerRoute, /\.eq\("currency", currency\)\.eq\("active", true\)/);
 assert.match(ledgerView, /纯利暂估/);
 assert.match(ledgerView, /确认费用已核齐/);
 assert.match(ledgerRoute, /currentHash !== expectedHash/);
