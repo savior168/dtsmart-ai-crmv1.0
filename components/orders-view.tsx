@@ -246,7 +246,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
     <main className="p-4 lg:p-6">
       <div className="mx-auto max-w-[1660px]">
         <header>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">PI订单</h1><div className="flex items-center gap-2">{canImport ? <Link href="/orders/import" className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50">导入PI订单</Link> : null}{canCreate ? <Link href="/orders/new" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">创建PI订单</Link> : null}</div></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">PI订单</h1><div className="flex items-center gap-2">{canViewRemoved ? <button type="button" aria-pressed={showRemoved} onClick={() => { setShowRemoved(!showRemoved); setStatuses([]); setPage(1); }} className={`rounded-lg border px-4 py-2 text-sm font-medium hover:bg-slate-50 ${showRemoved ? "border-blue-200 bg-blue-50 text-blue-700" : "bg-white text-slate-600"}`}>{showRemoved ? "返回PI列表" : "已移除记录"}</button> : null}{canImport ? <Link href="/orders/import" className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50">导入PI订单</Link> : null}{canCreate ? <Link href="/orders/new" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white">创建PI订单</Link> : null}</div></div>
           <p className="mt-1 text-sm text-slate-500">
             先保存PI草稿，确认后才生成仓库可见的备货单。
           </p>
@@ -264,9 +264,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
               className={`${appFieldClass} w-full pl-9`}
             />
           </label>
-          {showRemoved ? <span className="flex h-10 w-44 shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">已取消 · 已移除</span>
-            : <SearchableMultiSelectFilter label="PI流程状态" value={statuses} onChange={(value) => { setStatuses(value); setPage(1); }} options={PI_FILTER_STATUSES.map((key) => ({ value: key, label: key === "STOCK_DRAFT" ? "备货草稿（待完善）" : piOrderStatusLabel(key) }))} className="w-44 shrink-0"/>}
-          {canViewRemoved ? <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm text-slate-700"><input type="checkbox" checked={showRemoved} onChange={(event) => { setShowRemoved(event.target.checked); setStatuses([]); setPage(1); }}/>已移除PI</label> : null}
+          {!showRemoved ? <SearchableMultiSelectFilter label="PI流程状态" value={statuses} onChange={(value) => { setStatuses(value); setPage(1); }} options={PI_FILTER_STATUSES.map((key) => ({ value: key, label: key === "STOCK_DRAFT" ? "备货草稿（待完善）" : piOrderStatusLabel(key) }))} className="w-44 shrink-0"/> : null}
           <AppSelect value={country} onChange={(e) => { setCountry(e.target.value); setPage(1); }} className={`${appFieldClass} xl:w-[132px]`} aria-label="按目的国家筛选" forceSearch>
             <option value="">全部目的国家</option>{COUNTRY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.name}</option>)}
           </AppSelect>
