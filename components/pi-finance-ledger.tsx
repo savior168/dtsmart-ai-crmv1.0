@@ -42,6 +42,8 @@ type Detail = { order: OrderBase & { status: string; payment_account_id: string 
   summary: Summary; can_view_net_profit: boolean; can_record_receipt: boolean; can_record_expense: boolean;
   payment_accounts: Array<{ id: string; label: string; currency: string; active: boolean }> };
 type Kind = Entry["entry_kind"];
+type FilterTotals = { total: number; by_currency: Record<string, { pi_amount: number; received_amount: number }>;
+  commission_cny: number; commission_pending: number };
 const label: Record<Kind, string> = { RECEIPT: "客户回款", INTERNATIONAL_LOGISTICS: "国际物流费", OTHER_COST: "报销费用" };
 const amountText = (value: number | null) => value === null ? "待核算" : `CNY ${Number(value).toFixed(2)}`;
 const cnyColumnText = (value: number | null) => value === null ? "待核算" : Number(value).toFixed(2);
@@ -91,6 +93,9 @@ export function PiFinanceLedger() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [total, setTotal] = useState(0);
+  const [filterTotals, setFilterTotals] = useState<FilterTotals | null>(null);
+  const [totalsError, setTotalsError] = useState(false);
+  const [totalsRevision, setTotalsRevision] = useState(0);
   const [canRecord, setCanRecord] = useState(false);
   const [canViewNetProfit, setCanViewNetProfit] = useState(false);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -148,6 +153,7 @@ export function PiFinanceLedger() {
     try {
       const result = await loadOrders(filters, page);
       setOrders(result.orders || []); setTotal(result.total);
+      setTotalsRevision((value) => value + 1);
       setCanRecord(result.canRecord);
       setCanViewNetProfit(result.canViewNetProfit);
       setSalesPeople(result.salesPeople || []);
@@ -166,6 +172,19 @@ export function PiFinanceLedger() {
       .finally(() => { if (active) setOrdersLoading(false); });
     return () => { active = false; };
   }, [filters, page, loadOrders]);
+  useEffect(() => {
+    let active = true;
+    setFilterTotals(null); setTotalsError(false);
+    const params = new URLSearchParams({ search: filters.search, from: filters.from, to: filters.to,
+      settlement_month: filters.settlementMonth, currency: filters.currency, sales_user_id: filters.salesUserId,
+      registration_status: filters.registrationStatus, summary_only: "1" });
+    filters.orderStatuses.forEach((status) => params.append("order_statuses", status));
+    void fetch(`/api/finance/pi-ledger?${params}`, { cache: "no-store" })
+      .then(async (response) => { if (!response.ok) throw new Error("汇总加载失败"); return response.json() as Promise<FilterTotals>; })
+      .then((result) => { if (active) setFilterTotals(result); })
+      .catch(() => { if (active) setTotalsError(true); });
+    return () => { active = false; };
+  }, [filters, totalsRevision]);
   useEffect(() => {
     let active = true;
     if (!selectedId) { setDetail(null); return; }
@@ -438,6 +457,14 @@ export function PiFinanceLedger() {
         <AppPagination page={page} pageSize={pageSize} total={total} itemLabel="张PI"
           pageSizes={[10, 20, 50, 100]} onPage={(next) => { selectOrder(""); setPage(next); }}
           onPageSize={(size) => { selectOrder(""); setPageSize(size); setPage(1); }} />
+        <div className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-600" aria-live="polite">
+          {totalsError ? "当前筛选汇总加载失败，请刷新重试" : !filterTotals ? "正在汇总当前筛选结果…" : <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+            <span className="font-medium text-slate-800">筛选汇总（{filterTotals.total} 单，含全部分页）</span>
+            {Object.entries(filterTotals.by_currency).sort(([a], [b]) => a.localeCompare(b)).map(([code, amounts]) =>
+              <span key={code}>{code}：PI {amounts.pi_amount.toFixed(2)} · 实收 {amounts.received_amount.toFixed(2)}</span>)}
+            <span>应计提成 CNY {filterTotals.commission_cny.toFixed(2)}{filterTotals.commission_pending > 0 ? `（${filterTotals.commission_pending} 单待核算，未计入）` : ""}</span>
+          </div>}
+        </div>
       </div>
     </section>
     {error && !selectedId ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p> : null}
