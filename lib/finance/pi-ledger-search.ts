@@ -20,6 +20,7 @@ export function parsePiLedgerSearch(params: URLSearchParams) {
   const rawPageSize = params.get("page_size") || "20";
   const rawSalesUserId = params.get("sales_user_id") || "";
   const currency = params.get("currency") || "";
+  const settlementMonth = params.get("settlement_month") || "";
   const registrationStatus = params.get("registration_status") || "";
   const orderStatuses = params.getAll("order_statuses");
   const legacyOrderStatus = params.get("order_status") || "";
@@ -37,6 +38,7 @@ export function parsePiLedgerSearch(params: URLSearchParams) {
     throw new Error("销售员筛选无效");
   }
   if (currency && !/^[A-Z]{3}$/.test(currency)) throw new Error("PI币种筛选无效");
+  if (settlementMonth && !/^\d{4}-(0[1-9]|1[0-2])$/.test(settlementMonth)) throw new Error("结算月份无效");
   if (search && !/^[\p{L}\p{N} ._-]{1,80}$/u.test(search)) throw new Error("PI编号或客户搜索条件无效");
   if (!validDate(from) || !validDate(to) || from && to && from > to
     || !/^[1-9]\d{0,5}$/.test(rawPage) || Number(rawPage) > 100000
@@ -44,7 +46,7 @@ export function parsePiLedgerSearch(params: URLSearchParams) {
     throw new Error("筛选日期或页码无效");
   }
   return {
-    search, from, to, currency, salesUserId: rawSalesUserId === "all" ? "" : rawSalesUserId, registrationStatus,
+    search, from, to, currency, settlementMonth, salesUserId: rawSalesUserId === "all" ? "" : rawSalesUserId, registrationStatus,
     orderStatuses: orderStatuses.length ? orderStatuses : legacyOrderStatus ? [legacyOrderStatus] : [],
     page: Number(rawPage), pageSize: Number(rawPageSize),
     toExclusive: to ? new Date(Date.parse(`${to}T00:00:00+08:00`) + 86400000).toISOString() : "",

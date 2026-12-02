@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
     const orderId = request.nextUrl.searchParams.get("order_id") || "";
     if (orderId && !uuid.test(orderId)) throw new Error("PI编号无效");
     if (!orderId) {
-      const { search, from, toExclusive, currency, salesUserId, registrationStatus, orderStatuses, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
+      const { search, from, toExclusive, currency, settlementMonth, salesUserId, registrationStatus, orderStatuses, page, pageSize } = parsePiLedgerSearch(request.nextUrl.searchParams);
       let query = admin.from("sales_orders")
         .select("id,order_number,warehouse_reference_number,customer_name_snapshot,customer_short_name,currency,total_amount,total_cny,confirmed_at,created_at,sales_user_id,status", { count: "exact" })
         .neq("status", "DRAFT").neq("status", "CANCELLED").order("created_at", { ascending: false })
@@ -76,11 +76,24 @@ export async function GET(request: NextRequest) {
       if (search) query = query.or(`warehouse_reference_number.ilike.%${search}%,order_number.ilike.%${search}%,customer_name_snapshot.ilike.%${search}%,customer_short_name.ilike.%${search}%`);
       if (from) query = query.gte("created_at", `${from}T00:00:00+08:00`);
       if (toExclusive) query = query.lt("created_at", toExclusive);
-      const result = registrationStatus
+      const result = registrationStatus || settlementMonth
         ? { data: await readAll((offset) => query.range(offset, offset + 999)), count: null, error: null }
         : await query.range((page - 1) * pageSize, page * pageSize - 1);
       if (result.error) throw result.error;
-      const pageOrders = result.data || [];
+      const candidates = result.data || [];
+      const candidateSettlements: Array<{ sales_order_id: string; settlement_month: string }> = [];
+      if (settlementMonth) {
+        for (let index = 0; index < candidates.length; index += 50) {
+          candidateSettlements.push(...await readAll((offset) => admin.from("pi_finance_settlement_months")
+            .select("sales_order_id,settlement_month").in("sales_order_id", candidates.slice(index, index + 50).map((item) => item.id))
+            .order("sales_order_id").range(offset, offset + 999)));
+        }
+      }
+      const settlementByOrder = new Map(candidateSettlements.map((item) => [item.sales_order_id, item.settlement_month.slice(0, 7)]));
+      const matchedOrders = settlementMonth ? candidates.filter((order) =>
+        (settlementByOrder.get(order.id) || piFinanceMonth(order.confirmed_at || order.created_at)) === settlementMonth) : candidates;
+      const pageOrders = settlementMonth && !registrationStatus
+        ? matchedOrders.slice((page - 1) * pageSize, page * pageSize) : matchedOrders;
       const orderIds = pageOrders.map((order) => order.id);
       const salesUserIds = [...new Set(pageOrders.map((order) => order.sales_user_id).filter((id): id is string => Boolean(id)))];
       const salesUsers = salesUserIds.length ? await readAll<{ id: string; name: string }>((offset) => admin
@@ -194,7 +207,7 @@ export async function GET(request: NextRequest) {
       }));
       const filteredOrders = registrationStatus ? orders.filter((order) => order.registration_status === registrationStatus) : orders;
       return NextResponse.json({ orders: registrationStatus ? filteredOrders.slice((page - 1) * pageSize, page * pageSize) : filteredOrders,
-        total: registrationStatus ? filteredOrders.length : result.count || 0, page, page_size: pageSize,
+        total: registrationStatus ? filteredOrders.length : settlementMonth ? matchedOrders.length : result.count || 0, page, page_size: pageSize,
         can_view_net_profit: canViewNetProfit, can_record_receipt: canRecordReceipt,
         can_record_expense: canRecordExpense, sales_people: salesPeople });
     }

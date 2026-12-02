@@ -76,6 +76,7 @@ type Payload = {
     status: SalesOrderStatus;
     confirmed_at: string | null;
     pi_revision: number;
+    deleted_at?: string | null;
     created_at: string;
     owner?: { name?: string | null; email?: string } | null;
     preparer?: { name?: string | null; email?: string } | null;
@@ -224,6 +225,7 @@ export function OrderDetailView({ id }: { id: string }) {
   const [recallOpen, setRecallOpen] = useState(false);
   const [recallReason, setRecallReason] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteMode, setDeleteMode] = useState<"PURGED" | "ARCHIVED" | null>(null);
   const [priceCorrection, setPriceCorrection] = useState<{ itemId: string; lineNumber: number;
     expectedSale: number; expectedCost: number; revisedSale: string; revisedCost: string; reason: string } | null>(null);
   const [feeAdjustment, setFeeAdjustment] = useState<{
@@ -268,7 +270,7 @@ export function OrderDetailView({ id }: { id: string }) {
     const response = await fetch(cancelled ? `/api/orders/${id}/delete-cancelled` : `/api/orders/${id}`, {
       method: cancelled ? "POST" : "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ revision: data.order.pi_revision }),
+      body: JSON.stringify({ revision: data.order.pi_revision, mode: deleteMode }),
     });
     const body = await response.json().catch(() => ({}));
     setBusy(false);
@@ -279,6 +281,19 @@ export function OrderDetailView({ id }: { id: string }) {
     }
     router.push("/orders");
     router.refresh();
+  }
+  async function prepareDelete() {
+    if (!data || data.order.status !== "CANCELLED") { setDeleteOpen(true); return; }
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/orders/${id}/delete-cancelled`, { cache: "no-store" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "删除资格检查失败");
+      if (body.deleted && body.mode !== "PURGED") throw new Error("此PI有业务留痕，已移除并保留原编号，不可永久删除");
+      setDeleteMode(body.mode);
+      setDeleteOpen(true);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "删除资格检查失败"); }
+    finally { setBusy(false); }
   }
   async function submitPriceCorrection() {
     if (!priceCorrection || !data) return;
@@ -385,8 +400,8 @@ export function OrderDetailView({ id }: { id: string }) {
               查看备货单进度
             </Link> : null}
             {data.can_edit_draft ? <Link href={`/orders/${id}/edit`} className="h-9 rounded-lg border px-3 py-2 text-sm text-blue-700">修改PI草稿及商品</Link> : null}
-            {data.can_delete_draft ? <button type="button" disabled={busy} onClick={() => setDeleteOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm text-rose-700 disabled:opacity-50"><Trash2 size={15}/>删除未提交草稿</button> : null}
-            {data.can_delete_cancelled ? <button type="button" disabled={busy} onClick={() => setDeleteOpen(true)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm text-rose-700 disabled:opacity-50"><Trash2 size={15}/>删除已取消PI</button> : null}
+            {data.can_delete_draft ? <button type="button" disabled={busy} onClick={() => void prepareDelete()} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm text-rose-700 disabled:opacity-50"><Trash2 size={15}/>删除未提交草稿</button> : null}
+            {data.can_delete_cancelled ? <button type="button" disabled={busy} onClick={() => void prepareDelete()} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 px-3 text-sm text-rose-700 disabled:opacity-50"><Trash2 size={15}/>{o.deleted_at ? "核查永久删除" : "删除已取消PI"}</button> : null}
             {data.can_submit ? <button type="button" disabled={busy} onClick={() => void patch(`/api/orders/${id}/submit`, { revision: o.pi_revision }, "POST")} className="h-9 rounded-lg bg-blue-600 px-3 text-sm text-white disabled:opacity-50">确认PI并生成备货单</button> : null}
             {data.can_recall ? <button type="button" disabled={busy} onClick={() => setRecallOpen(true)} className="h-9 rounded-lg border border-amber-300 px-3 text-sm text-amber-800">撤回修改</button> : null}
           </div>
@@ -600,8 +615,8 @@ export function OrderDetailView({ id }: { id: string }) {
             <DialogActions busy={busy} onCancel={() => setPriceCorrection(null)} confirmLabel="确认更正并留痕" />
           </form> : null}
         </AppDialog>
-        <AppDialog open={deleteOpen} title={o.status === "CANCELLED" ? "删除已取消PI" : "删除未提交的PI草稿"} description={o.status === "CANCELLED"
-          ? "从PI列表移除；关联备货与审计记录保留供追溯，原单号不可重用。"
+        <AppDialog open={deleteOpen} title={o.status === "CANCELLED" ? deleteMode === "PURGED" ? "永久删除已取消PI" : "移除已取消PI" : "删除未提交的PI草稿"} description={o.status === "CANCELLED"
+          ? deleteMode === "PURGED" ? "无实际备货、出货或财务记录，可永久删除并重用原PI号；删除后不可恢复，审计摘要保留。" : "有业务历史，仅从PI列表移除；原编号不可重用。"
           : "仅从未提交过、也未生成备货单的草稿可删除；删除后无法恢复。"} onClose={() => setDeleteOpen(false)} width="max-w-md">
           <p className="text-sm text-slate-700">确认删除 PI {o.order_number} 吗？</p>
           <form onSubmit={(event) => { event.preventDefault(); void deleteDraft(); }}><DialogActions busy={busy} onCancel={() => setDeleteOpen(false)} confirmLabel="确认删除" tone="danger"/></form>

@@ -53,6 +53,9 @@ export async function GET(request: NextRequest) {
     const dateFrom = params.get("date_from")?.trim() || "";
     const dateTo = params.get("date_to")?.trim() || "";
     const q = normalizeDocumentSearch(params.get("q"));
+    const removed = params.get("removed") === "1";
+    if (removed && !hasPermission(account, "orders.delete_cancelled")) throw new Error("FORBIDDEN");
+    if (removed && (exporting || selectedIds.length)) throw new Error("已移除PI不可导出");
     if (status && status !== "ACTIVE" && !(status in SALES_ORDER_STATUS_LABELS)) throw new Error("订单状态无效");
     if (statuses.length > Object.keys(SALES_ORDER_STATUS_LABELS).length || new Set(statuses).size !== statuses.length
       || statuses.some((value) => !(value in SALES_ORDER_STATUS_LABELS)) || status && statuses.length) throw new Error("订单状态筛选无效");
@@ -71,13 +74,14 @@ export async function GET(request: NextRequest) {
       let query = supabase
         .from("sales_orders")
         .select(
-          "id,order_number,warehouse_reference_number,quote_id,quote_number,confirmation_method,sales_user_id,prepared_by,customer_id,customer_short_name,destination_country,currency,total_amount,payment_shipment_control_required,status,delivery_date,confirmed_at,pi_revision,created_at,updated_at",
+          "id,order_number,warehouse_reference_number,quote_id,quote_number,confirmation_method,sales_user_id,prepared_by,customer_id,customer_short_name,destination_country,currency,total_amount,payment_shipment_control_required,status,delivery_date,confirmed_at,pi_revision,created_at,updated_at,deleted_at",
           { count: "exact" },
         )
         .order(SORT_COLUMNS[sortBy as keyof typeof SORT_COLUMNS], { ascending: sortDir === "asc" })
         .order("id", { ascending: true })
-        .is("deleted_at", null)
         .range(rangeStart, rangeEnd);
+      query = removed ? query.not("deleted_at", "is", null).eq("status", "CANCELLED").eq("confirmation_method", "DIRECT_PI")
+        : query.is("deleted_at", null);
       if (["ORDER_CLERK", "FINANCE"].includes(account.role)) query = query.eq("confirmation_method", "DIRECT_PI");
       if (ownerId) query = query.eq("sales_user_id", ownerId);
       if (creatorId) query = query.eq("prepared_by", creatorId);
@@ -237,6 +241,7 @@ export async function GET(request: NextRequest) {
       can_view_stock: hasPermission(account, "stock.view"),
       can_export: hasPermission(account, "orders.export"),
       can_preview: hasPermission(account, "orders.preview"),
+      can_view_removed: hasPermission(account, "orders.delete_cancelled"),
       can_create: (account.role === "SALES" || account.role === "SUPERVISOR" || account.role === "ADMIN" || account.role === "ORDER_CLERK") && hasPermission(account, "orders.create"),
       can_import: (account.role === "SALES" || account.role === "SUPERVISOR" || account.role === "ADMIN") && hasPermission(account, "orders.import"),
     });

@@ -690,4 +690,14 @@ assert.doesNotMatch(visibleValues, /PRIVATE-SUPPLIER|PRIVATE-WAREHOUSE|\b31\b|�
 assert.doesNotMatch(`${sheet.I18.v} ${sheet.K18.v}`, /RMB|CNY|人民币/i, "客户PI价格列只显示所选付款币种");
 assert.throws(() => buildDirectPiWorkbook({ ...orderFixture, subtotal: 19999 }, [itemFixture]), /金额与订单汇总不一致/);
 assert.throws(() => buildDirectPiWorkbook(orderFixture, [{ ...itemFixture, unit_price: 19999 }]), /换算单价不正确/);
+const cancelledPurge = read("supabase/migrations/20261202025953_cancelled_pi_safe_purge.sql");
+for (const evidenceTable of ["pi_finance_entries", "stock_order_shipments", "supplier_receipt_allocations",
+  "supplier_return_lines", "stock_order_expense_entries", "stock_order_events"]) {
+  assert.match(cancelledPurge, new RegExp(`exists \\(select 1 from public\\.${evidenceTable}\\b`), `${evidenceTable} 有记录时不得物理删除已取消PI`);
+}
+assert.match(cancelledPurge, /p_expected_mode <> 'PURGED'/, "永久删除资格应在数据库事务内复核");
+assert.match(cancelledPurge, /delete from public\.stock_orders where id = stock\.id;[\s\S]*delete from public\.sales_orders where id = target\.id;/,
+  "物理删除须同时释放备货单和PI编号");
+assert.match(cancelledPurge, /pi_cancelled_purge_storage_queue/, "被删PI的附件路径须进入可重试的Storage清理队列");
+assert.match(read("app/api/orders/[id]/delete-cancelled/route.ts"), /delete_cancelled_pi_v2/, "取消PI删除入口应使用资格复核后的新事务");
 console.log("PI备货价格隔离、回货数量校验、阶段流转和销售进度静态回归通过。");

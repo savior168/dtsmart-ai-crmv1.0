@@ -80,12 +80,14 @@ export function PiFinanceLedger() {
   const [confirmedFrom, setConfirmedFrom] = useState("");
   const [confirmedTo, setConfirmedTo] = useState("");
   const [datePreset, setDatePreset] = useState("");
+  const [dateMode, setDateMode] = useState<"ORDER" | "SETTLEMENT">("ORDER");
+  const [settlementMonthFilter, setSettlementMonthFilter] = useState("");
   const [salesUserId, setSalesUserId] = useState("");
   const [currency, setCurrency] = useState("");
   const [registrationStatus, setRegistrationStatus] = useState("");
   const [orderStatuses, setOrderStatuses] = useState<string[]>([]);
   const [salesPeople, setSalesPeople] = useState<Array<{ id: string; name: string; status: string }>>([]);
-  const [filters, setFilters] = useState({ search: "", from: "", to: "", currency: "", salesUserId: "", registrationStatus: "", orderStatuses: [] as string[] });
+  const [filters, setFilters] = useState({ search: "", from: "", to: "", settlementMonth: "", currency: "", salesUserId: "", registrationStatus: "", orderStatuses: [] as string[] });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [total, setTotal] = useState(0);
@@ -123,7 +125,7 @@ export function PiFinanceLedger() {
   const loadOrders = useCallback(async (currentFilters: typeof filters, currentPage: number) => {
     const params = new URLSearchParams({ search: currentFilters.search, from: currentFilters.from,
       currency: currentFilters.currency,
-      to: currentFilters.to, sales_user_id: currentFilters.salesUserId,
+      to: currentFilters.to, settlement_month: currentFilters.settlementMonth, sales_user_id: currentFilters.salesUserId,
       registration_status: currentFilters.registrationStatus, page: String(currentPage), page_size: String(pageSize) });
     currentFilters.orderStatuses.forEach((status) => params.append("order_statuses", status));
     const response = await fetch(`/api/finance/pi-ledger?${params}`, { cache: "no-store" });
@@ -330,7 +332,7 @@ export function PiFinanceLedger() {
       <p className="mt-1 text-sm text-slate-500">查找 PI、登记回款与费用，并核对每单成本。</p></header>
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
-        event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: confirmedFrom, to: confirmedTo, currency,
+        event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: dateMode === "ORDER" ? confirmedFrom : "", to: dateMode === "ORDER" ? confirmedTo : "", settlementMonth: dateMode === "SETTLEMENT" ? settlementMonthFilter : "", currency,
           salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses });
         selectOrder("");
       }}>
@@ -338,7 +340,10 @@ export function PiFinanceLedger() {
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索PI订单号、客户或公司名称"
             className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal text-slate-900 focus:border-blue-500 focus:outline-none" />
         </label>
-        <CompactDateRange label="订单日期" fromLabel="订单开始日期" toLabel="订单结束日期"
+        <div className="min-w-[310px]"><AppSelect aria-label="日期筛选类型" value={dateMode} onChange={(event) => setDateMode(event.target.value as "ORDER" | "SETTLEMENT")}
+          className="mb-1 h-7 rounded-md border border-slate-200 bg-white px-2 text-xs">
+          <option value="ORDER">订单日期</option><option value="SETTLEMENT">结算月份</option>
+        </AppSelect>{dateMode === "ORDER" ? <CompactDateRange label="" fromLabel="订单开始日期" toLabel="订单结束日期"
           from={confirmedFrom} to={confirmedTo}
           onFromChange={(value) => { setConfirmedFrom(value); setDatePreset(""); }}
           onToChange={(value) => { setConfirmedTo(value); setDatePreset(""); }}
@@ -347,8 +352,9 @@ export function PiFinanceLedger() {
             const range = businessDatePreset(value as BusinessDatePreset); setConfirmedFrom(range.from); setConfirmedTo(range.to);
           } }}
           onMonthRangeApply={({ from, to }) => { setConfirmedFrom(from); setConfirmedTo(to); setDatePreset(""); setPage(1);
-            setFilters({ search: search.trim(), from, to, currency, salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses }); selectOrder(""); }}
-          labelPlacement="above" />
+            setFilters({ search: search.trim(), from, to, settlementMonth: "", currency, salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses }); selectOrder(""); }}
+          labelPlacement="above" /> : <input aria-label="结算月份" type="month" value={settlementMonthFilter} onChange={(event) => setSettlementMonthFilter(event.target.value)}
+          className="h-10 w-full rounded-lg border border-slate-200 px-3 text-sm" />}</div>
         <AppSelect aria-label="PI币种" value={currency} onChange={(event) => setCurrency(event.target.value)}
           className="h-10 min-w-32 rounded-lg border border-slate-200 bg-white px-3 text-sm" forceSearch>
           <option value="">全部币种</option>
@@ -369,8 +375,8 @@ export function PiFinanceLedger() {
             .filter(([status]) => status !== "DRAFT" && status !== "CANCELLED")
             .map(([status, text]) => ({ value: status, label: text }))} />
         <button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
-        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setCurrency(""); setSalesUserId(""); setRegistrationStatus(""); setOrderStatuses([]);
-          setPage(1); setFilters({ search: "", from: "", to: "", currency: "", salesUserId: "", registrationStatus: "", orderStatuses: [] }); selectOrder(""); }}
+        <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setDateMode("ORDER"); setSettlementMonthFilter(""); setCurrency(""); setSalesUserId(""); setRegistrationStatus(""); setOrderStatuses([]);
+          setPage(1); setFilters({ search: "", from: "", to: "", settlementMonth: "", currency: "", salesUserId: "", registrationStatus: "", orderStatuses: [] }); selectOrder(""); }}
           className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button>
       </form>
       <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
@@ -508,13 +514,13 @@ export function PiFinanceLedger() {
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="text-sm">发生日期 <span aria-hidden="true" className="text-rose-600">*</span><input type="date" required value={entryDate} onChange={(event) => setEntryDate(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
-          {kind === "RECEIPT" ? <label className="text-sm">实际入账币种 <span aria-hidden="true" className="text-rose-600">*</span><select required value={receiptCurrency} onChange={(event) => {
+          {kind === "RECEIPT" ? <label className="text-sm">实际入账币种 <span aria-hidden="true" className="text-rose-600">*</span><AppSelect required forceSearch aria-label="搜索并选择实际入账币种" value={receiptCurrency} onChange={(event) => {
             const next = event.target.value; setReceiptCurrency(next); setReceiptFx(""); setOrderFx("");
             setPaymentAccountId(detail.payment_accounts.find((account) => account.active && account.currency === next)?.id || "");
           }} className="mt-1 block h-9 w-full rounded-lg border px-2">
             {!detail.payment_accounts.some((account) => account.active) ? <option value={detail.order.currency}>暂无启用收款账户</option> : null}
-            {[...new Set(detail.payment_accounts.filter((account) => account.active).map((account) => account.currency))].map((code) => <option key={code} value={code}>{code}</option>)}
-          </select></label> : <label className="text-sm">币种<span className="mt-1 flex h-9 items-center rounded-lg border bg-slate-50 px-2">CNY（人民币费用）</span></label>}
+            {[...new Set(detail.payment_accounts.filter((account) => account.active).map((account) => account.currency))].map((code) => <option key={code} value={code}>{code} · {QUOTE_CURRENCIES.find(([currency]) => currency === code)?.[1] || code}</option>)}
+          </AppSelect></label> : <label className="text-sm">币种<span className="mt-1 flex h-9 items-center rounded-lg border bg-slate-50 px-2">CNY（人民币费用）</span></label>}
           <label className="text-sm">{kind === "RECEIPT" ? `实际到账（${receiptCurrency}）` : "费用金额（CNY）"} <span aria-hidden="true" className="text-rose-600">*</span><input type="number" min="0.01" step="0.01" required value={amount} onChange={(event) => setAmount(event.target.value)} className="mt-1 block h-9 w-full rounded-lg border px-2" /></label>
           {kind === "RECEIPT" && receiptCurrency !== "CNY" ? <label className="text-sm">人民币折算汇率（1 {receiptCurrency} = CNY） <span aria-hidden="true" className="text-rose-600">*</span><input
             type="text" inputMode="decimal" placeholder="例如 7.2500" required value={receiptFx} onChange={(event) => setReceiptFx(event.target.value)}

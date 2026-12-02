@@ -35,6 +35,7 @@ type Row = {
   pi_revision: number;
   can_delete_draft: boolean;
   can_delete_cancelled: boolean;
+  deleted_at?: string | null;
   customer_short_name: string;
   customer_name: string | null;
   customer_detail_id: string | null;
@@ -60,6 +61,8 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
   const [sessionExpired, setSessionExpired] = useState(false);
   const [q, setQ] = useState("");
   const [statuses, setStatuses] = useState<string[]>(() => initialPiStatuses(initialFilters.status || ""));
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [canViewRemoved, setCanViewRemoved] = useState(false);
   const [currency, setCurrency] = useState("");
   const [country, setCountry] = useState("");
   const [sortBy, setSortBy] = useState("created_at");
@@ -81,7 +84,21 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [deleting, setDeleting] = useState<Row | null>(null);
+  const [deleteMode, setDeleteMode] = useState<"PURGED" | "ARCHIVED" | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  async function prepareDelete(row: Row) {
+    if (row.status !== "CANCELLED") { setDeleting(row); return; }
+    setDeleteBusy(true);
+    try {
+      const response = await fetch(`/api/orders/${row.id}/delete-cancelled`, { cache: "no-store" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "删除资格检查失败");
+      if (body.deleted && body.mode !== "PURGED") throw new Error("此PI有业务留痕，已移除并保留原编号，不可永久删除");
+      setDeleteMode(body.mode);
+      setDeleting({ ...row, pi_revision: body.revision });
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "删除资格检查失败"); }
+    finally { setDeleteBusy(false); }
+  }
   async function exportSelected() {
     if (exportBusy || !canExport || !selectedIds.length) return;
     setExportBusy(true);
@@ -130,7 +147,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
       const response = await fetch(cancelled ? `/api/orders/${deleting.id}/delete-cancelled` : `/api/orders/${deleting.id}`, {
         method: cancelled ? "POST" : "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision: deleting.pi_revision }),
+        body: JSON.stringify({ revision: deleting.pi_revision, mode: deleteMode }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || "删除PI失败");
@@ -159,6 +176,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
     if (dateTo) p.set("date_to", dateTo);
     if (userId) p.set("user_id", userId);
     if (creatorId) p.set("creator_id", creatorId);
+    if (showRemoved) p.set("removed", "1");
     try {
     const r = await fetch(`/api/orders?${p}`, { cache: "no-store" });
     const b = await r.json().catch(() => ({}));
@@ -184,14 +202,15 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
     setCanImport(Boolean(b.can_import));
     setCanExport(Boolean(b.can_export));
     setCanPreview(Boolean(b.can_preview));
+    setCanViewRemoved(Boolean(b.can_view_removed));
     setError("");
     } catch {
       if (requestVersion !== listRequestVersion.current) return;
       setLoading(false); setData([]); setCount(0);
       setError("PI订单加载失败，请稍后重试");
     }
-  }, [page, pageSize, q, statuses, currency, country, sortBy, sortDir, dateFrom, dateTo, userId, creatorId]);
-  useEffect(() => { setSelectedIds([]); }, [q, statuses, currency, country, dateFrom, dateTo, userId, creatorId]);
+  }, [page, pageSize, q, statuses, currency, country, sortBy, sortDir, dateFrom, dateTo, userId, creatorId, showRemoved]);
+  useEffect(() => { setSelectedIds([]); }, [q, statuses, currency, country, dateFrom, dateTo, userId, creatorId, showRemoved]);
   const selectableIds = data.filter((row) => row.confirmation_method === "DIRECT_PI" && !["DRAFT", "CANCELLED"].includes(row.status)).map((row) => row.id);
   const pageSelection = selectableIds.slice(0, 50);
   const allPageSelected = pageSelection.length > 0 && pageSelection.every((id) => selectedIds.includes(id));
@@ -245,7 +264,9 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
               className={`${appFieldClass} w-full pl-9`}
             />
           </label>
-          <SearchableMultiSelectFilter label="PI流程状态" value={statuses} onChange={(value) => { setStatuses(value); setPage(1); }} options={PI_FILTER_STATUSES.map((key) => ({ value: key, label: key === "STOCK_DRAFT" ? "备货草稿（待完善）" : piOrderStatusLabel(key) }))} className="w-44 shrink-0"/>
+          {showRemoved ? <span className="flex h-10 w-44 shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-600">已取消 · 已移除</span>
+            : <SearchableMultiSelectFilter label="PI流程状态" value={statuses} onChange={(value) => { setStatuses(value); setPage(1); }} options={PI_FILTER_STATUSES.map((key) => ({ value: key, label: key === "STOCK_DRAFT" ? "备货草稿（待完善）" : piOrderStatusLabel(key) }))} className="w-44 shrink-0"/>}
+          {canViewRemoved ? <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm text-slate-700"><input type="checkbox" checked={showRemoved} onChange={(event) => { setShowRemoved(event.target.checked); setStatuses([]); setPage(1); }}/>已移除PI</label> : null}
           <AppSelect value={country} onChange={(e) => { setCountry(e.target.value); setPage(1); }} className={`${appFieldClass} xl:w-[132px]`} aria-label="按目的国家筛选" forceSearch>
             <option value="">全部目的国家</option>{COUNTRY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.name}</option>)}
           </AppSelect>
@@ -259,6 +280,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
             onClick={() => {
               setQ("");
               setStatuses([]);
+              setShowRemoved(false);
               setCurrency("");
               setCountry("");
               setSortBy("created_at");
@@ -327,7 +349,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                         <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-slate-900">
                           {row.currency} {Number(row.total_amount).toFixed(2)}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-3"><AppStatusBadge status={row.status}>{statusLabel}</AppStatusBadge></td>
+                        <td className="whitespace-nowrap px-3 py-3"><AppStatusBadge status={row.status}>{row.deleted_at ? "已移除" : statusLabel}</AppStatusBadge></td>
                         <td className="min-w-[352px] px-4 py-3">{row.status === "CANCELLED" && stock
                           ? <><span className="mb-1 block text-xs text-slate-500">已取消 · 取消前备货记录</span><StockProgressCell progress={stock.progress}/></>
                           : row.confirmation_method === "DIRECT_PI" && row.status === "DRAFT"
@@ -345,8 +367,8 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                             <RowActionMenu ariaLabel={`订单 ${row.warehouse_reference_number || row.order_number} 的更多操作`} label="更多">
                               {canPreview && row.confirmation_method === "DIRECT_PI" ? <RowActionItem onClick={() => router.push(`/orders/${row.id}/preview`)}>预览{row.status === "DRAFT" ? "草稿" : " / 打印"}</RowActionItem> : null}
                               {canExport && row.confirmation_method === "DIRECT_PI" && !["DRAFT","CANCELLED"].includes(row.status) ? <><RowActionItem disabled={singleExportId !== null} onClick={() => void exportOne(row)}>{singleExportId === row.id ? "导出中…" : "导出 Excel"}</RowActionItem><RowActionItem onClick={() => window.open(`/orders/${row.id}/preview?export=pdf`, "_blank", "noopener,noreferrer")}>导出 PDF</RowActionItem></> : null}
-                              {row.can_delete_draft ? <RowActionItem tone="danger" onClick={() => setDeleting(row)}>删除草稿</RowActionItem> : null}
-                              {row.can_delete_cancelled ? <RowActionItem tone="danger" onClick={() => setDeleting(row)}>删除已取消PI</RowActionItem> : null}
+                              {row.can_delete_draft ? <RowActionItem tone="danger" onClick={() => void prepareDelete(row)}>删除草稿</RowActionItem> : null}
+                              {row.can_delete_cancelled ? <RowActionItem tone="danger" onClick={() => void prepareDelete(row)}>{row.deleted_at ? "核查永久删除" : "删除已取消PI"}</RowActionItem> : null}
                             </RowActionMenu>
                           </div>
                         </td>
@@ -365,9 +387,9 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
           )}
           <AppPagination page={page} pageSize={pageSize} total={count} itemLabel="张订单" onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }}/>
         </section>
-        <ConfirmDialog open={Boolean(deleting)} title={deleting?.status === "CANCELLED" ? "删除已取消PI" : "删除未提交的PI草稿"} description={deleting?.status === "CANCELLED"
-          ? `确认将 ${deleting.warehouse_reference_number || deleting.order_number} 从PI列表移除？关联备货和审计历史仍保留，原单号不可重用。`
-          : `确认删除订单 ${deleting?.warehouse_reference_number || deleting?.order_number || ""} 及产品明细？仅从未提交仓库的草稿可删除，删除后无法恢复。`} confirmLabel="确认删除" danger busy={deleteBusy} onCancel={() => { if (!deleteBusy) setDeleting(null); }} onConfirm={() => void deleteDraft()}/>
+        <ConfirmDialog open={Boolean(deleting)} title={deleting?.status === "CANCELLED" ? deleteMode === "PURGED" ? "永久删除已取消PI" : "移除已取消PI" : "删除未提交的PI草稿"} description={deleting?.status === "CANCELLED"
+          ? deleteMode === "PURGED" ? `确认永久删除 ${deleting.warehouse_reference_number || deleting.order_number}？仅无实际备货、出货及财务记录时执行；删除后不可恢复，原PI号可重用，审计摘要保留。` : `确认从PI列表移除 ${deleting.warehouse_reference_number || deleting.order_number}？业务历史保留，原PI号不可重用。`
+          : `确认删除订单 ${deleting?.warehouse_reference_number || deleting?.order_number || ""} 及产品明细？仅从未提交仓库的草稿可删除，删除后无法恢复。`} confirmLabel="确认删除" danger busy={deleteBusy} onCancel={() => { if (!deleteBusy) { setDeleting(null); setDeleteMode(null); } }} onConfirm={() => void deleteDraft()}/>
       </div>
     </main>
   );
