@@ -243,8 +243,8 @@ export async function GET(request: NextRequest) {
       piLinesPromise,
       sourcesPromise,
       entriesPromise,
-      admin.from("pi_payment_accounts")
-        .select("id,label,currency,active").order("label"),
+      canRecordReceipt ? admin.from("pi_payment_accounts")
+        .select("id,label,currency,active").order("label") : Promise.resolve(null),
       admin.from("pi_shipment_policy").select("allow_partial_paid_handoff").eq("id", true).single(),
       reviewHashPromise,
       admin.from("pi_finance_cost_reviews").select("snapshot_hash,reviewed_at").eq("sales_order_id", orderId)

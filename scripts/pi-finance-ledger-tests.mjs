@@ -169,6 +169,7 @@ assert.match(crossCurrencyMigration, /new\.applied_order_amount is distinct from
 assert.match(crossCurrencyMigration, /pi_currency = 'CNY' and new\.applied_order_amount is distinct from new\.amount_cny/);
 assert.match(crossCurrencyMigration, /perform 1 from public\.stock_orders where sales_order_id = new\.sales_order_id for update/);
 assert.match(ledgerRoute, /receipt_fx_order_per_unit: original\.receipt_fx_order_per_unit/);
+assert.match(ledgerRoute, /canRecordReceipt \? admin\.from\("pi_payment_accounts"\)/);
 assert.match(ledgerRoute, /order\.currency === "CNY" \? amountCny : convertPiReceipt/);
 assert.match(ledgerRoute, /sourceChunks, entries, accounts, policyResult, reviewHash, reviewResult, settlementResult, commissionResult\] = await Promise\.all/);
 assert.match(ledgerView, /currency: kind === "RECEIPT" \? receiptCurrency : "CNY"/);
