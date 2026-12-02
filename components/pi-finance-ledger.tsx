@@ -343,7 +343,7 @@ export function PiFinanceLedger() {
         <div className="flex min-w-[310px] flex-wrap items-end gap-2"><AppSelect aria-label="日期筛选类型" value={dateMode} onChange={(event) => setDateMode(event.target.value as "ORDER" | "SETTLEMENT")}
           className="h-10 rounded-lg border border-slate-200 bg-white px-2 text-sm">
           <option value="ORDER">订单日期</option><option value="SETTLEMENT">结算月份</option>
-        </AppSelect>{dateMode === "ORDER" ? <CompactDateRange label="订单日期" fromLabel="订单开始日期" toLabel="订单结束日期"
+        </AppSelect>{dateMode === "ORDER" ? <CompactDateRange label="" fromLabel="订单开始日期" toLabel="订单结束日期"
           from={confirmedFrom} to={confirmedTo}
           onFromChange={(value) => { setConfirmedFrom(value); setDatePreset(""); }}
           onToChange={(value) => { setConfirmedTo(value); setDatePreset(""); }}
