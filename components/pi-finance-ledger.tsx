@@ -331,17 +331,15 @@ export function PiFinanceLedger() {
     <header><h1 className="text-2xl font-bold text-slate-900">订单核算</h1>
       <p className="mt-1 text-sm text-slate-500">查找 PI、登记回款与费用，并核对每单成本。</p></header>
     <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <form className="space-y-3" onSubmit={(event) => {
+      <form className="flex items-center gap-2 overflow-x-auto pb-1" onSubmit={(event) => {
         event.preventDefault(); setPage(1); setFilters({ search: search.trim(), from: dateMode === "ORDER" ? confirmedFrom : "", to: dateMode === "ORDER" ? confirmedTo : "", settlementMonth: dateMode === "SETTLEMENT" ? settlementMonthFilter : "", currency,
           salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses });
         selectOrder("");
       }}>
-        <div className="flex flex-wrap items-end gap-3"><label className="min-w-[240px] flex-1 text-xs font-medium text-slate-600">订单号 / 客户名称 / 公司名称
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索PI订单号、客户或公司名称"
-            className="mt-1 block h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal text-slate-900 focus:border-blue-500 focus:outline-none" />
-        </label>
-        <div className="flex min-w-[310px] flex-wrap items-end gap-2"><AppSelect aria-label="日期筛选类型" value={dateMode} onChange={(event) => setDateMode(event.target.value as "ORDER" | "SETTLEMENT")}
-          className="h-10 rounded-lg border border-slate-200 bg-white px-2 text-sm">
+        <input aria-label="订单号、客户名称或公司名称" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索订单号、客户或公司"
+          className="h-10 w-[220px] shrink-0 rounded-lg border border-slate-200 px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none" />
+        <div className="flex shrink-0 items-center gap-2"><AppSelect aria-label="日期筛选类型" value={dateMode} onChange={(event) => setDateMode(event.target.value as "ORDER" | "SETTLEMENT")}
+          className="h-10 w-[104px] rounded-lg border border-slate-200 bg-white px-2 text-sm">
           <option value="ORDER">订单日期</option><option value="SETTLEMENT">结算月份</option>
         </AppSelect>{dateMode === "ORDER" ? <CompactDateRange label="" fromLabel="订单开始日期" toLabel="订单结束日期"
           from={confirmedFrom} to={confirmedTo}
@@ -354,31 +352,30 @@ export function PiFinanceLedger() {
           onMonthRangeApply={({ from, to }) => { setConfirmedFrom(from); setConfirmedTo(to); setDatePreset(""); setPage(1);
             setFilters({ search: search.trim(), from, to, settlementMonth: "", currency, salesUserId: salesUserId === "all" ? "" : salesUserId, registrationStatus, orderStatuses }); selectOrder(""); }}
           /> : <input aria-label="结算月份" type="month" value={settlementMonthFilter} onChange={(event) => setSettlementMonthFilter(event.target.value)}
-          className="h-10 rounded-lg border border-slate-200 px-3 text-sm" />}</div></div>
-        <div className="flex flex-wrap items-center gap-3">
+          className="h-10 rounded-lg border border-slate-200 px-3 text-sm" />}</div>
         <AppSelect aria-label="PI币种" value={currency} onChange={(event) => setCurrency(event.target.value)}
-          className="h-10 min-w-32 rounded-lg border border-slate-200 bg-white px-3 text-sm" forceSearch>
+          className="h-10 w-[112px] shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-sm" forceSearch>
           <option value="">全部币种</option>
           {QUOTE_CURRENCIES.map(([code, name]) => <option key={code} value={code}>{code} · {name}</option>)}
         </AppSelect>
         {salesPeople.length ? <AppSelect aria-label="所属销售员" value={salesUserId} onChange={(event) => setSalesUserId(event.target.value)}
-          className="h-10 min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm" forceSearch>
+          className="h-10 w-[130px] shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-sm" forceSearch>
           <option value="">全部销售员</option>
           {salesPeople.map((person) => <option key={person.id} value={person.id}>{person.name || person.id}{person.status === "ACTIVE" ? "" : "（已停用）"}</option>)}
         </AppSelect> : null}
         <AppSelect aria-label="登记核对状态" value={registrationStatus} onChange={(event) => setRegistrationStatus(event.target.value)}
-          className="h-10 min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm">
+          className="h-10 w-[130px] shrink-0 rounded-lg border border-slate-200 bg-white px-2 text-sm">
           <option value="">全部登记状态</option><option value="UNREGISTERED">未登记</option>
           <option value="PENDING_REVIEW">已登记待核对</option><option value="REVIEWED">费用已核齐</option>
         </AppSelect>
         <SearchableMultiSelectFilter label="订单状态" value={orderStatuses} onChange={setOrderStatuses}
-          className="min-w-40" options={(Object.entries(SALES_ORDER_STATUS_LABELS) as Array<[SalesOrderStatus, string]>)
+          className="w-[140px] shrink-0" options={(Object.entries(SALES_ORDER_STATUS_LABELS) as Array<[SalesOrderStatus, string]>)
             .filter(([status]) => status !== "DRAFT" && status !== "CANCELLED")
             .map(([status, text]) => ({ value: status, label: text }))} />
-        <div className="ml-auto flex items-center gap-2"><button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
+        <div className="ml-auto flex shrink-0 items-center gap-2"><button type="submit" className="h-10 rounded-lg bg-blue-600 px-4 text-sm text-white">查询</button>
         <button type="button" onClick={() => { setSearch(""); setConfirmedFrom(""); setConfirmedTo(""); setDatePreset(""); setDateMode("ORDER"); setSettlementMonthFilter(""); setCurrency(""); setSalesUserId(""); setRegistrationStatus(""); setOrderStatuses([]);
           setPage(1); setFilters({ search: "", from: "", to: "", settlementMonth: "", currency: "", salesUserId: "", registrationStatus: "", orderStatuses: [] }); selectOrder(""); }}
-          className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button></div></div>
+          className="h-10 rounded-lg border border-slate-200 px-4 text-sm text-slate-600">清除筛选</button></div>
       </form>
       <div className="mt-4 border-t border-slate-100 pt-3 text-sm">
         <div className="flex items-center justify-between gap-2"><h3 className="font-medium text-slate-800">查询结果 <span className="text-slate-500">{total} 单</span></h3>
