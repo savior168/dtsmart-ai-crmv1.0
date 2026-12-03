@@ -11,7 +11,7 @@ import { PiPaymentStatusBadge } from "@/components/pi-payment-status";
 import type { PiPaymentStatus } from "@/lib/finance/pi-payment-status";
 import { numberedPiChangeNote } from "@/lib/pi-change-note";
 import type { StockProgress } from "@/lib/stock-progress";
-import { piOrderStatusLabel, stockItemProgress, stockProgressLabel, stockProgressTone } from "@/lib/stock-progress";
+import { piOrderStatusLabel, stockItemDisplayProgress, stockProgressLabel, stockProgressTone } from "@/lib/stock-progress";
 import { PiAmendmentSalesPanel } from "@/components/pi-amendment-panels";
 import { ArchivedPiRequirementAttachments, PiRequirementAttachments, type PiRequirementAttachment } from "@/components/pi-requirement-attachments";
 import type { PiAmendmentRecord } from "@/lib/orders/pi-amendment-view";
@@ -411,10 +411,9 @@ export function OrderDetailView({ id }: { id: string }) {
           <header className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
             <div>
               <h1 className="text-xl font-bold">{directPi ? `订单编号：${o.warehouse_reference_number || "未填写"}` : `历史销售订单 ${o.order_number}`}</h1>
-              {directPi && o.shipping_mark ? <p className="mt-1 break-words text-sm text-slate-700"><b>唛头：</b>{o.shipping_mark}</p> : null}
               <p className="mt-1 text-sm text-slate-500">{directPi ? <>PI订单：{o.order_number} · 版本 {o.pi_revision} · 销售员：{o.owner?.name || o.owner?.email || "—"} · 制单人：{o.preparer?.name || o.preparer?.email || o.owner?.name || "—"} · 创建时间：{new Date(o.created_at).toLocaleString("zh-CN")}</> : <>报价编号：{o.quote_number} · 销售员：{o.owner?.name || o.owner?.email || "—"}</>}</p>
             </div>
-            <AppStatusBadge status={o.status} tone={directPi && data.stock_order && o.status !== "DRAFT" ? stockProgressTone(data.stock_order.progress) : undefined}>{directPi && data.stock_order && o.status !== "DRAFT" ? stockProgressLabel(data.stock_order.progress) : directPi ? piOrderStatusLabel(o.status) : SALES_ORDER_STATUS_LABELS[o.status]}</AppStatusBadge>
+            <AppStatusBadge status={o.status} tone={directPi && data.stock_order && !["DRAFT", "CANCELLED", "SHORTAGE"].includes(o.status) ? stockProgressTone(data.stock_order.progress) : undefined}>{directPi && data.stock_order && !["DRAFT", "CANCELLED", "SHORTAGE"].includes(o.status) ? stockProgressLabel(data.stock_order.progress) : directPi ? piOrderStatusLabel(o.status) : SALES_ORDER_STATUS_LABELS[o.status]}</AppStatusBadge>
           </header>
           {error ? (
             <p className="m-5 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
@@ -442,7 +441,7 @@ export function OrderDetailView({ id }: { id: string }) {
             {data.stock_order && o.status !== "DRAFT" ? <div className="border-t px-5 py-3 text-sm"><div className="flex flex-wrap items-center gap-x-5 gap-y-1"><b>整单进度</b><span>订购 {data.stock_order.progress.ordered_units} 件</span><span>回货 {data.stock_order.progress.received_units} 件</span><span>理货 {data.stock_order.progress.prepared_units} 件</span><span>交货代 {data.stock_order.progress.shipped_units} 件</span></div></div> : null}
           </> : <div className="grid gap-4 p-5 md:grid-cols-5">{[["客户名称", o.customer?.contact_name?.trim() || "未填写"], ["公司名称", o.customer_short_name], ["目的国家", o.destination_country || "-"], ["确认渠道", o.confirmation_method || "-"], ["确认时间", o.confirmed_at ? new Date(o.confirmed_at).toLocaleString("zh-CN") : "尚未提交仓库"]].map(([k, v]) => <div key={k} className="rounded-lg bg-slate-50 p-4"><small className="text-slate-500">{k}</small><p className="mt-2 font-medium">{k === "目的国家" ? <CountryLabel value={o.destination_country}/> : v}</p></div>)}</div>}
           {directPi && data.stock_order && o.status === "DRAFT" ? <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-amber-50 px-5 py-3 text-sm text-amber-800"><span>原备货单已撤回（历史），当前不作为仓库待办。修改 PI 草稿并重新提交后，仓库才会收到更新后的备货单。</span>{data.can_view_stock ? <Link href={`/stock-orders/${data.stock_order.id}`} className="font-medium text-blue-700 underline underline-offset-2">查看原备货记录</Link> : null}</div> : null}
-          {directPi ? <section className="border-t px-5 py-3 text-sm"><h2 className="font-semibold">整单理货要求</h2><p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{data.stocking_requirements || "常规理货"}</p><PiRequirementAttachments attachments={data.requirement_attachments || []} lineNumber={null} className="mt-2"/></section> : null}
+          {directPi ? <section className="border-t px-5 py-3 text-sm"><h2 className="font-semibold">整单理货要求</h2><p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{data.stocking_requirements || "常规理货"}</p><PiRequirementAttachments attachments={data.requirement_attachments || []} lineNumber={null} className="mt-2"/>{o.shipping_mark ? <p className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sky-900"><span className="font-semibold">唛头：</span><span className="whitespace-pre-wrap break-words font-medium">{o.shipping_mark}</span></p> : null}</section> : null}
           {directPi ? <div className="px-5 pb-3"><ArchivedPiRequirementAttachments attachments={data.requirement_attachments || []}/></div> : null}
           {directPi && amendmentHighlights.size ? <p className="px-5 py-2 text-xs text-slate-600" aria-label="最近一次已生效PI变更标记">
             最近一次已生效变更：<span className="ml-2 text-emerald-700">绿色 · 新增</span><span className="ml-3 text-amber-700">琥珀色 · 调整</span><span className="ml-3 text-rose-700">红色 · 删除（历史行）</span>
@@ -484,7 +483,7 @@ export function OrderDetailView({ id }: { id: string }) {
                     <td className="px-3 py-3">{i.quality || "-"}</td>
                     <td className="px-3 py-3">{i.description || "-"}</td>
                     <td className="px-3 py-3">{i.quantity}</td>
-                    {directPi ? <td className="min-w-[145px] px-3 py-3">{(() => { const progress = data.item_progress.find((row) => row.line_number === i.line_number); if (i.pi_amendment_cancelled_at) return "已删除"; if (!progress) return "待仓库接单"; const stage = stockItemProgress(progress); return <><span className={`rounded px-1.5 py-0.5 text-xs font-medium ${stage.tone}`}>{stage.label}</span><span className="mt-1 block whitespace-nowrap text-xs text-slate-500">交货代 {progress.shipped_quantity}/{progress.quantity} · 回货 {progress.received_quantity} · 理货 {progress.prepared_quantity}</span></>; })()}</td> : null}
+                    {directPi ? <td className="min-w-[145px] px-3 py-3">{(() => { if (i.pi_amendment_cancelled_at) return "已删除"; const progress = data.item_progress.find((row) => row.line_number === i.line_number); const stage = stockItemDisplayProgress(progress || null, o.status); return <><span className={`rounded px-1.5 py-0.5 text-xs font-medium ${stage.tone}`}>{stage.label}</span>{progress && o.status !== "DRAFT" ? <span className="mt-1 block whitespace-nowrap text-xs text-slate-500">交货代 {progress.shipped_quantity}/{progress.quantity} · 回货 {progress.received_quantity} · 理货 {progress.prepared_quantity}</span> : null}</>; })()}</td> : null}
                     {directPi ? <>
                       <td className="whitespace-nowrap px-3 py-3">CNY {Number(i.unit_price_cny).toFixed(2)}</td>
                       <td className="whitespace-nowrap px-3 py-3">CNY {Number(i.estimated_unit_cost_cny).toFixed(2)}</td>

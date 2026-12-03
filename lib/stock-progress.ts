@@ -105,6 +105,20 @@ export function stockItemProgress(item: PhysicalStockItem) {
   return STOCK_ITEM_PROGRESS.find((stage) => stage.key === key)!;
 }
 
+/** Show lifecycle exceptions without presenting an inactive order as warehouse work. */
+export function stockItemDisplayProgress(item: PhysicalStockItem | null, status: string, recalled = false) {
+  if (recalled || status === "CANCELLED") {
+    const label = recalled ? "已撤回" : "已取消";
+    const hasPhysicalProgress = item && [item.received_quantity, item.prepared_quantity, item.shipped_quantity].some((value) => Number(value) > 0);
+    return { label: hasPhysicalProgress && item ? `${label} · ${stockItemProgress(item).label}（历史）` : label, tone: "bg-slate-100 text-slate-700" };
+  }
+  if (status === "DRAFT") return { label: "未提交仓库", tone: "bg-slate-100 text-slate-700" };
+  if (status === "STOCK_DRAFT" || status === "CONFIRMED") return { label: "待完善备货信息", tone: "bg-slate-100 text-slate-700" };
+  if (status === "SHORTAGE") return { label: "缺货异常", tone: "bg-rose-100 text-rose-800" };
+  if (!item) return { label: "备货记录缺失", tone: "bg-slate-100 text-slate-700" };
+  return stockItemProgress(item);
+}
+
 /** The PI lifecycle is separate from the physical stages of its stock order. */
 export const PI_EXECUTING_STATUSES = ["WAITING_STOCK", "PREPARING", "RECEIVED", "SORTING", "READY_TO_SHIP"] as const;
 export const STOCK_EXECUTING_STATUSES = ["PREPARING", "RECEIVED", "SORTING", "READY_TO_SHIP"] as const;

@@ -39,6 +39,8 @@ export function AppSelect({
   onSearchChange,
   searchValue,
   allowCustomValue = false,
+  customValueCase = "upper",
+  customValueLabel = "输入代码",
   searchMaxLength,
   openOnMount = false,
   placeholderValue,
@@ -57,6 +59,8 @@ export function AppSelect({
   onSearchChange?: (value: string) => void;
   searchValue?: string;
   allowCustomValue?: boolean;
+  customValueCase?: "upper" | "preserve";
+  customValueLabel?: string;
   searchMaxLength?: number;
   openOnMount?: boolean;
   placeholderValue?: string;
@@ -125,8 +129,8 @@ export function AppSelect({
     trigger.current?.focus();
   }
 
+  const customValue = customValueCase === "upper" ? search.trim().toUpperCase() : search.trim();
   function chooseCustomValue() {
-    const customValue = search.trim().toUpperCase();
     if (!allowCustomValue || !customValue) return;
     setInvalid(false);
     onChange({ target: { value: customValue } });
@@ -195,8 +199,8 @@ export function AppSelect({
       ><span className="min-w-0"><span className="block break-words">{option.label}</span>{option.secondaryLabel ? <span className="block break-words text-xs font-normal text-slate-500">{option.secondaryLabel}</span> : null}</span>{option.value === selectedValue ? <span aria-hidden="true" className="shrink-0 text-blue-600">✓</span> : null}</button>)}
       {!filtered.length ? <p className="px-3 py-5 text-center text-sm text-slate-400">没有匹配的选项</p> : null}
     </div>
-    {allowCustomValue && search.trim() && search.trim().toUpperCase() !== selectedValue ? <button type="button" onKeyDown={(event) => event.stopPropagation()} onClick={chooseCustomValue}
-      className="mt-1 shrink-0 rounded-lg border-t border-slate-100 px-3 py-2 text-left text-sm font-medium text-blue-700 hover:bg-blue-50">使用输入代码：{search.trim().toUpperCase()}</button> : null}
+    {allowCustomValue && customValue && customValue !== selectedValue && !options.some((option) => option.value === customValue) ? <button type="button" onKeyDown={(event) => event.stopPropagation()} onClick={chooseCustomValue}
+      className="mt-1 shrink-0 rounded-lg border-t border-slate-100 px-3 py-2 text-left text-sm font-medium text-blue-700 hover:bg-blue-50">{customValueLabel === "输入代码" ? "使用输入代码" : `使用${customValueLabel}`}：{customValue}</button> : null}
   </div> : null;
 
   return <span className={`relative inline-flex min-w-0 align-middle ${className.includes("w-full") ? "w-full" : ""}`}>

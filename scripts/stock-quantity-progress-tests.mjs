@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createJiti } from "jiti";
 import { physicalStockBuckets } from "../lib/stock-progress-math.ts";
 
-const { STOCK_BUCKETS, STOCK_EXECUTING_STATUSES, PI_EXECUTING_STATUSES, stockProgressLabel, stockItemProgressKey, summarizeStockProgress } = createJiti(import.meta.url, { alias: { "@": process.cwd() } })("../lib/stock-progress.ts");
+const { STOCK_BUCKETS, STOCK_EXECUTING_STATUSES, PI_EXECUTING_STATUSES, stockProgressLabel, stockItemProgressKey, stockItemDisplayProgress, summarizeStockProgress } = createJiti(import.meta.url, { alias: { "@": process.cwd() } })("../lib/stock-progress.ts");
 assert.deepEqual(STOCK_BUCKETS.map(({ key, color }) => [key, color]), [
   ["pending", "bg-slate-400"], ["purchasing", "bg-amber-500"], ["received", "bg-cyan-500"],
   ["prepared", "bg-violet-500"], ["shipped", "bg-emerald-500"],
@@ -44,6 +44,17 @@ assert.equal(stockItemProgressKey({ quantity: 10, received_quantity: 10, prepare
 assert.equal(stockItemProgressKey({ quantity: 10, received_quantity: 10, prepared_quantity: 10, shipped_quantity: 3 }), "PARTIAL_SHIPPED");
 assert.equal(stockItemProgressKey({ quantity: 10, received_quantity: 6, prepared_quantity: 6, shipped_quantity: 3 }), "PARTIAL_SHIPPED");
 assert.equal(stockItemProgressKey({ quantity: 10, received_quantity: 10, prepared_quantity: 10, shipped_quantity: 10 }), "SHIPPED");
+const pendingItem = { quantity: 10, received_quantity: 0, prepared_quantity: 0, shipped_quantity: 0, preparation_status: "WAITING" };
+const partlyShippedItem = { quantity: 10, received_quantity: 10, prepared_quantity: 10, shipped_quantity: 3, preparation_status: "READY_TO_SHIP" };
+assert.equal(stockItemDisplayProgress(null, "DRAFT").label, "未提交仓库");
+assert.equal(stockItemDisplayProgress(pendingItem, "STOCK_DRAFT").label, "待完善备货信息");
+assert.equal(stockItemDisplayProgress(pendingItem, "WAITING").label, "待采购");
+assert.equal(stockItemDisplayProgress(pendingItem, "CANCELLED").label, "已取消");
+assert.equal(stockItemDisplayProgress(partlyShippedItem, "CANCELLED").label, "已取消 · 部分已交货代（历史）");
+assert.equal(stockItemDisplayProgress(pendingItem, "WAITING", true).label, "已撤回");
+assert.equal(stockItemDisplayProgress(partlyShippedItem, "WAITING", true).label, "已撤回 · 部分已交货代（历史）");
+assert.equal(stockItemDisplayProgress(pendingItem, "SHORTAGE").label, "缺货异常");
+assert.equal(stockItemDisplayProgress(null, "SHIPPED").label, "备货记录缺失");
 
 const scenario = physicalStockBuckets([
   { quantity: 30, received_quantity: 0, prepared_quantity: 0, shipped_quantity: 0, preparation_status: "WAITING" },

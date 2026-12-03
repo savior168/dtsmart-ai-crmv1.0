@@ -22,7 +22,7 @@ import { ArchivedPiRequirementAttachments, PiRequirementAttachments, type PiRequ
 import type { WarehousePiChange } from "@/lib/orders/pi-amendment-view";
 import { AppDialog, ConfirmDialog } from "@/components/ui/app-dialog";
 import { AppPagination } from "@/components/ui/app-pagination";
-import { STOCK_ITEM_PROGRESS, stockItemProgress, stockItemProgressKey, stockProgressLabel, summarizeStockProgress, type StockItemProgressKey } from "@/lib/stock-progress";
+import { STOCK_ITEM_PROGRESS, stockItemDisplayProgress, stockItemProgressKey, stockProgressLabel, summarizeStockProgress, type StockItemProgressKey } from "@/lib/stock-progress";
 import { matchActiveSupplierCode } from "@/lib/suppliers/match-code";
 import { SupplierDeliveryNoteFiles, type SupplierDeliveryNoteView } from "@/components/supplier-delivery-note-files";
 import { AppSelect } from "@/components/ui/app-select";
@@ -917,7 +917,6 @@ export function StockOrderDetailView({ id }: { id: string }) {
           <header className="flex flex-wrap items-start justify-between gap-4 border-b p-5">
             <div>
               <h1 className="text-xl font-bold">订单编号：{o.warehouse_reference_number || o.order_number}</h1>
-              {o.shipping_mark ? <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700"><b>唛头：</b>{o.shipping_mark}</p> : null}
               <p className="mt-1 text-sm text-slate-500">备货单：{o.stock_number} · PI订单：{o.order_number} · 销售员：{o.sales?.name || o.sales?.email || "—"} · 制单人：{o.pi_preparer?.name || o.pi_preparer?.email || o.sales?.name || "—"} · 创建时间：{o.pi_created_at ? new Date(o.pi_created_at).toLocaleString("zh-CN") : "—"}</p>
             </div>
             {<span className={`rounded px-3 py-1.5 text-sm ${data.recalled_pi || ["SHORTAGE", "CANCELLED"].includes(o.status) ? "bg-amber-50 text-amber-800" : "bg-blue-50 text-blue-800"}`}>
@@ -965,6 +964,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
               <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words pr-2 text-sm leading-5" tabIndex={0}>{o.stocking_requirements || "常规理货"}</p>
               <PiRequirementAttachments attachments={data.requirement_attachments || []} lineNumber={null} className="mt-2"/>
               <ArchivedPiRequirementAttachments attachments={data.requirement_attachments || []}/>
+              {o.shipping_mark ? <p className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sky-900"><span className="font-semibold">唛头：</span><span className="whitespace-pre-wrap break-words font-medium">{o.shipping_mark}</span></p> : null}
             </section>
             </div>
           </div>
@@ -1135,7 +1135,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
                           onBlur={() => saveLineOnBlur(item, "PREPARE")}
                           aria-label={`第 ${item.line_number} 行累计已完成理货数量`} className="h-9 w-full min-w-0 rounded border px-2 text-right" /> : item.prepared_quantity}
                       </td>
-                      <td className="border-r border-slate-100 px-2 py-2"><span className={`inline-block whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${stockItemProgress(item).tone}`}>{stockItemProgress(item).label}</span><small className="mt-1 block text-xs leading-4 text-slate-500">回货 {item.received_quantity}/{item.quantity} · 理货 {item.prepared_quantity}/{item.quantity}<br/>交货代 {item.shipped_quantity}/{item.quantity}</small>{savingItemId === item.id ? <small className="mt-1 block text-blue-700">正在自动保存…</small> : null}</td>
+                      <td className="border-r border-slate-100 px-2 py-2">{(() => { const stage = stockItemDisplayProgress(item, o.status === "DRAFT" ? "STOCK_DRAFT" : o.status, data.recalled_pi); return <span className={`inline-block whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${stage.tone}`}>{stage.label}</span>; })()}<small className="mt-1 block text-xs leading-4 text-slate-500">回货 {item.received_quantity}/{item.quantity} · 理货 {item.prepared_quantity}/{item.quantity}<br/>交货代 {item.shipped_quantity}/{item.quantity}</small>{savingItemId === item.id ? <small className="mt-1 block text-blue-700">正在自动保存…</small> : null}</td>
                       <td className="px-3 py-2">
                         {data.can_prepare ? (
                           <input
