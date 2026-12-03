@@ -20,7 +20,7 @@ import { customerDeliveryMatchesForwarder } from "@/lib/orders/pi-delivery-match
 import { PiRequirementAttachments, type PiRequirementAttachment } from "@/components/pi-requirement-attachments";
 import { PI_REQUIREMENT_IMAGE_COUNT_LIMIT_PER_LINE, PI_REQUIREMENT_IMAGE_COUNT_LIMIT_PER_ORDER, PI_REQUIREMENT_IMAGE_LIMIT } from "@/lib/pi-requirement-image";
 
-type Customer = { id: string; company_name: string; country?: string | null; contact_name?: string | null; tax_number?: string | null; tally_requirements?: string | null; phone?: string | null; email?: string | null; address?: string | null; shipping_address?: string | null; shipping_addresses?: string[] | null; shipping_contact_entries?: ShippingContact[] | null; forwarder_addresses?: string[] | null; forwarder_contact_entries?: ShippingContact[] | null };
+type Customer = { id: string; company_name: string; country?: string | null; contact_name?: string | null; tax_number?: string | null; tally_requirements?: string | null; shipping_marks?: string[] | null; phone?: string | null; email?: string | null; address?: string | null; shipping_address?: string | null; shipping_addresses?: string[] | null; shipping_contact_entries?: ShippingContact[] | null; forwarder_addresses?: string[] | null; forwarder_contact_entries?: ShippingContact[] | null };
 type Salesperson = { id: string; name: string | null };
 type Account = { id: string; label: string; currency: string; instructions: string; payment_channel: PiPaymentChannel; active?: boolean };
 type ExchangeRate = { currency: string; business_cny: number | null; reference_cny?: number | null; source: string; source_url?: string | null; reference_date: string | null; source_updated_at?: string | null };
@@ -88,6 +88,7 @@ export function PiOrderForm({ initialCustomerId = "", draftOrderId, importDraftI
   const [canManageAccounts, setCanManageAccounts] = useState(false);
   const [customerId, setCustomerId] = useState(initialCustomerId);
   const [warehouseReferenceNumber, setWarehouseReferenceNumber] = useState("");
+  const [shippingMark, setShippingMark] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [priceDisplayMode, setPriceDisplayMode] = useState<"PAYMENT_ONLY" | "DUAL">("PAYMENT_ONLY");
   const [rate, setRate] = useState("");
@@ -341,6 +342,7 @@ export function PiOrderForm({ initialCustomerId = "", draftOrderId, importDraftI
         setRevision(order.pi_revision);
         setCustomerId(order.customer_id);
         setWarehouseReferenceNumber(order.warehouse_reference_number || "");
+        setShippingMark(order.shipping_mark || "");
         if (!listed.some((item) => item.id === order.customer_id)) {
           setCustomers((current) => [{ id: order.customer_id, company_name: order.customer?.company_name || order.customer_short_name, country: order.destination_country }, ...current]);
         }
@@ -395,6 +397,7 @@ export function PiOrderForm({ initialCustomerId = "", draftOrderId, importDraftI
   function chooseCustomer(id: string) {
     if (id !== customerId) markUnsaved();
     setCustomerId(id);
+    setShippingMark("");
     setShowCustomerTally(false);
     setTallyCopyMessage("");
     setUseCustomerDelivery(false);
@@ -421,6 +424,7 @@ export function PiOrderForm({ initialCustomerId = "", draftOrderId, importDraftI
     setSalesUserId(id);
     setSalesScopeReady(false);
     setCustomerId("");
+    setShippingMark("");
     setCustomers([]);
     setRecipient(""); setPhone(""); setEmail(""); setAddress(""); setForwarderAddress(""); setForwarderRecipient(""); setForwarderPhone("");
     setUseCustomerDelivery(false); setUseForwarderDelivery(false);
@@ -685,8 +689,8 @@ export function PiOrderForm({ initialCustomerId = "", draftOrderId, importDraftI
     if (!rateReviewed) { setError("请点击参考来源核对汇率，并勾选确认后再保存PI"); return; }
     if (isClerk && !salesUserId) { setError("请先选择负责此PI的销售员"); return; }
     if (!validUntil) { setError("请选择PI有效期"); return; }
-    if (!customerId || !warehouseReferenceNumber.trim() || !currency || !accountId || !Number.isFinite(cnyPerPayment) || cnyPerPayment <= 0) {
-      setError("请选择客户、填写订单编号、付款币种、收款账户及正数汇率"); return;
+    if (!customerId || !warehouseReferenceNumber.trim() || !shippingMark.trim() || !currency || !accountId || !Number.isFinite(cnyPerPayment) || cnyPerPayment <= 0) {
+      setError("请选择客户、填写订单编号和唛头、付款币种、收款账户及正数汇率"); return;
     }
     if (!availableAccounts.some((account) => account.id === accountId)) { setError("所选收款账户与付款渠道不匹配或已停用，请重新选择"); return; }
     if (!shippingInput.trim() || !Number.isFinite(shippingCny) || shippingCny < 0 || shippingCny > 999999999999 || !/^\d+(?:\.\d{1,2})?$/.test(shippingInput) || !shippingPair.cny || !shippingPair.payment) {
@@ -719,7 +723,7 @@ export function PiOrderForm({ initialCustomerId = "", draftOrderId, importDraftI
     try {
       const response = await fetch(importDraftId ? `/api/orders/import-drafts/${importDraftId}/convert` : draftOrderId ? `/api/orders/${draftOrderId}/draft` : "/api/orders/create-pi", {
         method: draftOrderId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customer_id: customerId, sales_user_id: isClerk ? salesUserId : undefined, warehouse_reference_number: warehouseReferenceNumber.trim(), currency, fx_rate_cny_to_payment: effectiveRate, shipping_cny: shippingCny, fees: feeInput,
+        body: JSON.stringify({ customer_id: customerId, sales_user_id: isClerk ? salesUserId : undefined, warehouse_reference_number: warehouseReferenceNumber.trim(), shipping_mark: shippingMark.trim(), currency, fx_rate_cny_to_payment: effectiveRate, shipping_cny: shippingCny, fees: feeInput,
           payment_method: chosenPaymentMethod, payment_account_id: accountId, valid_until: validUntil, delivery_date: deliveryDate,
           delivery_recipient: useCustomerDelivery ? recipient : "", delivery_phone: useCustomerDelivery ? phone : "", delivery_email: useCustomerDelivery ? email : "", delivery_address: useCustomerDelivery ? address : "", forwarder_address: useForwarderDelivery ? forwarderAddress : "", forwarder_recipient: useForwarderDelivery ? forwarderRecipient : "", forwarder_phone: useForwarderDelivery ? forwarderPhone : "",
           stocking_requirements: stockingRequirements, items: items.map((item) => ({ ...item, quantity: Number(item.quantity), unit_price_cny: Number(item.unit_price_cny), unit_price_payment: Number(item.unit_price_payment), estimated_unit_cost_cny: Number(item.estimated_unit_cost_cny) })), revision,
@@ -768,6 +772,7 @@ export function PiOrderForm({ initialCustomerId = "", draftOrderId, importDraftI
       <label className="text-sm">客户税号<input className={`${field} bg-slate-50 text-slate-600`} value={selectedCustomer?.tax_number || ""} readOnly aria-readonly="true" placeholder="客户资料未填写" title="只可在客户资料中修改客户税号" /></label>
       <label className="text-sm">目的国家<span className={`${field} flex items-center bg-slate-50 text-slate-600`} aria-readonly="true" title="从所选客户档案自动带入">{selectedCustomer?.country ? <CountryLabel value={selectedCustomer.country} /> : "客户档案未填写"}</span></label>
       <label className="text-sm">订单编号<Required /><input className={field} maxLength={80} value={warehouseReferenceNumber} onChange={(event) => setWarehouseReferenceNumber(event.target.value)} placeholder="例如 D60020733；不可与其他PI重复" /></label>
+      <label className="text-sm">唛头<Required /><input className={field} required list="pi-customer-shipping-marks" maxLength={160} value={shippingMark} onChange={(event) => { markUnsaved(); setShippingMark(event.target.value); }} placeholder="选择该客户已有唛头或输入新唛头" /><datalist id="pi-customer-shipping-marks">{(selectedCustomer?.shipping_marks || []).map((mark) => <option key={mark} value={mark} />)}</datalist></label>
       <label className="text-sm">客户付款币种<Required /><AppSelect className={field} aria-label="搜索并选择客户付款币种" value={currency} onChange={(event) => changeCurrency(event.target.value)}><option value="">请选择</option>{QUOTE_CURRENCIES.map(([code, label]) => <option key={code} value={code}>{code} · {label}</option>)}</AppSelect></label>
       <div className="text-sm"><div className="flex items-center gap-1"><label htmlFor="pi-fx-rate">汇率：1 {currency || "付款币种"} = 多少人民币<Required /></label><div className="relative" onMouseEnter={() => setRateInfoOpen(true)} onMouseLeave={() => setRateInfoOpen(false)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setRateInfoOpen(false); }}><button type="button" aria-label="查看业务汇率和参考来源" aria-expanded={rateInfoOpen} aria-controls="pi-rate-reference" onClick={() => setRateInfoOpen(true)} onFocus={() => setRateInfoOpen(true)} className="rounded-full px-1 text-blue-600 focus:outline-blue-600">ⓘ</button>{rateInfoOpen ? <div id="pi-rate-reference" role="tooltip" className="absolute left-0 top-7 z-30 w-80 max-w-[calc(100vw-3rem)] space-y-1 rounded-lg border border-blue-200 bg-white p-3 text-xs leading-5 text-slate-700 shadow-lg">{(() => { const selectedRate = exchangeRates.find((item) => item.currency === currency); return <>{selectedRate?.business_cny ? <p>系统业务汇率：1 {currency} = {Number(selectedRate.business_cny).toFixed(["USD","EUR","GBP","AUD","CAD","NZD"].includes(currency) ? 2 : 6)} CNY；可按本单实际交易条件调整</p> : null}{selectedRate?.reference_cny ? <p>参考报价：1 {currency} = {selectedRate.reference_cny} CNY{selectedRate.source_updated_at ? ` · 更新于 ${selectedRate.source_updated_at}（北京时间）` : selectedRate.reference_date ? ` · ${selectedRate.reference_date}` : ""}</p> : selectedRate?.source === "UNAVAILABLE" ? <p>暂未获取到可用参考报价；请核对来源并手动填写</p> : null}{selectedRate?.source_url ? <a href={selectedRate.source_url} target="_blank" rel="noopener noreferrer" className="font-medium text-blue-700 underline">查看{["USD","EUR","GBP","AUD","CAD","NZD"].includes(currency) ? "百度" : "汇率"}参考来源</a> : null}</>; })()}</div> : null}</div></div><input id="pi-fx-rate" className={field} type="number" min="0.000001" step="0.000001" value={rate} onChange={(event) => updateRate(event.target.value)} placeholder="例如 7.200000" aria-describedby="pi-rate-confirmation" /><div className="mt-1 text-xs text-slate-600">{rateLoading ? <p>正在刷新{currency}参考汇率…</p> : null}<label id="pi-rate-confirmation" className="flex items-start gap-2 pt-1 text-slate-700"><input type="checkbox" checked={rateReviewed} onChange={(event) => setRateReviewed(event.target.checked)} disabled={rateLoading} className="mt-0.5" /><span>{currency === "CNY" ? "我已确认人民币付款币种及本单汇率" : "我已核对参考汇率及来源，并确认本单使用的汇率"} <b className="text-rose-600" aria-label="必选">*</b></span></label></div></div>
       <label className="text-sm">PI有效期<Required /><input className={`${field} cursor-pointer`} type="date" value={validUntil} onClick={(event) => { try { event.currentTarget.showPicker?.(); } catch { /* Keep native typing when the picker is unavailable. */ } }} onChange={(event) => setValidUntil(event.target.value)} /></label>

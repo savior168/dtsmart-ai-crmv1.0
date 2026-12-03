@@ -123,6 +123,7 @@ type Payload = {
     quote_number: string;
     order_number: string;
     warehouse_reference_number: string | null;
+    shipping_mark?: string | null;
     stock_number: string;
     customer_short_name: string;
     customer_name: string | null;
@@ -916,6 +917,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
           <header className="flex flex-wrap items-start justify-between gap-4 border-b p-5">
             <div>
               <h1 className="text-xl font-bold">订单编号：{o.warehouse_reference_number || o.order_number}</h1>
+              {o.shipping_mark ? <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700"><b>唛头：</b>{o.shipping_mark}</p> : null}
               <p className="mt-1 text-sm text-slate-500">备货单：{o.stock_number} · PI订单：{o.order_number} · 销售员：{o.sales?.name || o.sales?.email || "—"} · 制单人：{o.pi_preparer?.name || o.pi_preparer?.email || o.sales?.name || "—"} · 创建时间：{o.pi_created_at ? new Date(o.pi_created_at).toLocaleString("zh-CN") : "—"}</p>
             </div>
             {<span className={`rounded px-3 py-1.5 text-sm ${data.recalled_pi || ["SHORTAGE", "CANCELLED"].includes(o.status) ? "bg-amber-50 text-amber-800" : "bg-blue-50 text-blue-800"}`}>

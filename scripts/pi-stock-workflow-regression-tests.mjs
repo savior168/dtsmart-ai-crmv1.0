@@ -168,7 +168,7 @@ const piInput = read("lib/pi-order-input.ts");
 const deliveryMigration = read("supabase/migrations/20261015202000_pi_required_delivery_contact.sql");
 const optionalDeliveryMigration = read("supabase/migrations/20261021150000_optional_pi_delivery_snapshot.sql");
 const piCustomersRoute = read("app/api/orders/pi-customers/route.ts");
-assert.match(piCustomersRoute, /select\("id,company_name,country,contact_name,tax_number,tally_requirements,phone,email,address,shipping_address,shipping_addresses,shipping_contact_entries,forwarder_addresses,forwarder_contact_entries"\)/, "PI客户选项应读取两类收货信息，但不改变客户归属边界");
+assert.match(piCustomersRoute, /select\("id,company_name,country,contact_name,tax_number,tally_requirements,shipping_marks,phone,email,address,shipping_address,shipping_addresses,shipping_contact_entries,forwarder_addresses,forwarder_contact_entries"\)/, "PI客户选项应读取客户唛头和两类收货信息，但不改变客户归属边界");
 assert.match(piForm, /useCustomerDelivery, setUseCustomerDelivery\] = useState\(false\)[\s\S]*useForwarderDelivery, setUseForwarderDelivery\] = useState\(false\)/, "两组收货信息默认关闭");
 assert.match(piForm, /客户名称<Required \/><AppSelect.*?forceSearch[\s\S]*?公司名称<input[\s\S]*?selectedCustomer\?\.company_name[\s\S]*?客户税号<input[\s\S]*?selectedCustomer\?\.tax_number/, "PI应先选具体客户名称，再只读带出公司名称和税号");
 assert.match(piForm, /查看客户资料理货要求[\s\S]*?selectedCustomer\.tally_requirements[\s\S]*?复制理货要求/, "PI填写时应能只读查看并复制客户资料理货要求");

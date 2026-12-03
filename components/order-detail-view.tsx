@@ -36,6 +36,7 @@ type Payload = {
     id: string;
     order_number: string;
     warehouse_reference_number: string | null;
+    shipping_mark?: string | null;
     quote_id: string;
     quote_number: string;
     customer_short_name: string;
@@ -410,6 +411,7 @@ export function OrderDetailView({ id }: { id: string }) {
           <header className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
             <div>
               <h1 className="text-xl font-bold">{directPi ? `订单编号：${o.warehouse_reference_number || "未填写"}` : `历史销售订单 ${o.order_number}`}</h1>
+              {directPi && o.shipping_mark ? <p className="mt-1 break-words text-sm text-slate-700"><b>唛头：</b>{o.shipping_mark}</p> : null}
               <p className="mt-1 text-sm text-slate-500">{directPi ? <>PI订单：{o.order_number} · 版本 {o.pi_revision} · 销售员：{o.owner?.name || o.owner?.email || "—"} · 制单人：{o.preparer?.name || o.preparer?.email || o.owner?.name || "—"} · 创建时间：{new Date(o.created_at).toLocaleString("zh-CN")}</> : <>报价编号：{o.quote_number} · 销售员：{o.owner?.name || o.owner?.email || "—"}</>}</p>
             </div>
             <AppStatusBadge status={o.status} tone={directPi && data.stock_order && o.status !== "DRAFT" ? stockProgressTone(data.stock_order.progress) : undefined}>{directPi && data.stock_order && o.status !== "DRAFT" ? stockProgressLabel(data.stock_order.progress) : directPi ? piOrderStatusLabel(o.status) : SALES_ORDER_STATUS_LABELS[o.status]}</AppStatusBadge>

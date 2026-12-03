@@ -96,8 +96,9 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
     }
     // The RLS-scoped stock row establishes access; resolve only its linked PI snapshot.
     const piDelivery = await createAdminClient().from("sales_orders")
-      .select("customer_name_snapshot,forwarder_address,forwarder_recipient,forwarder_phone,prepared_by,confirmation_note,created_at").eq("id", order.sales_order_id).maybeSingle();
+      .select("customer_name_snapshot,shipping_mark,forwarder_address,forwarder_recipient,forwarder_phone,prepared_by,confirmation_note,created_at").eq("id", order.sales_order_id).maybeSingle();
     if (piDelivery.error) throw piDelivery.error;
+    Object.assign(order, { shipping_mark: piDelivery.data?.shipping_mark || null });
     const paymentStatuses = await loadPiPaymentStatusesForIds([order.sales_order_id]);
     Object.assign(order, { payment_status: paymentStatuses.get(order.sales_order_id) || null });
     const customerNames = await loadOrderCustomerNames([order.sales_order_id]);

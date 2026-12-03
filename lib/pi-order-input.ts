@@ -51,6 +51,10 @@ export function parsePiOrderInput(body: Record<string, unknown>) {
   });
   const customerId = String(body.customer_id || "").trim();
   const warehouseReferenceNumber = String(body.warehouse_reference_number || "").trim();
+  if (body.shipping_mark !== undefined && typeof body.shipping_mark !== "string") throw new Error("唛头格式不正确");
+  const shippingMark = String(body.shipping_mark || "").normalize("NFKC").replace(/\s+/g, " ").trim();
+  if (!shippingMark) throw new Error("请填写唛头");
+  if (shippingMark.length > 160) throw new Error("唛头最多160字");
   const paymentAccountId = String(body.payment_account_id || "").trim();
   if (!customerId || !paymentAccountId) throw new Error("请选择客户和收款账户");
   if (!warehouseReferenceNumber || warehouseReferenceNumber.length > 80) throw new Error("请填写80字以内的订单编号");
@@ -95,7 +99,7 @@ export function parsePiOrderInput(body: Record<string, unknown>) {
     p_delivery_address: deliveryAddress.trim(),
     p_stocking_requirements: String(body.stocking_requirements || "").trim().slice(0, 2000) || "常规理货",
     p_items: items,
-    p_fees: { ...fees, forwarder_address: forwarderAddress, forwarder_recipient: forwarderRecipient, forwarder_phone: normalizedForwarderPhone },
+    p_fees: { ...fees, shipping_mark: shippingMark, forwarder_address: forwarderAddress, forwarder_recipient: forwarderRecipient, forwarder_phone: normalizedForwarderPhone },
   };
 }
 

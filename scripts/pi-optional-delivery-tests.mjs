@@ -6,7 +6,7 @@ const jiti = createJiti(import.meta.url, { alias: { "@": resolve(".") } });
 const { parsePiOrderInput } = await jiti.import(resolve("lib/pi-order-input.ts"));
 const fee = { source: "CNY", amount: 0 };
 const base = {
-  customer_id: "customer", payment_account_id: "account", warehouse_reference_number: "TEST-PI",
+  customer_id: "customer", payment_account_id: "account", warehouse_reference_number: "TEST-PI", shipping_mark: "  BOX   1  ",
   currency: "CNY", fx_rate_cny_to_payment: 1, shipping_cny: 0, payment_method: "T/T Bank Transfer",
   items: [{ item_name: "Display", brand: "Brand", model: "Model", quality: "New", quantity: 1,
     unit_price_cny: 100, unit_price_payment: 100, estimated_unit_cost_cny: 50 }],
@@ -14,6 +14,8 @@ const base = {
 };
 
 const empty = parsePiOrderInput(base);
+assert.equal(empty.p_fees.shipping_mark, "BOX 1");
+assert.throws(() => parsePiOrderInput({ ...base, shipping_mark: "   " }), /请填写唛头/);
 assert.equal(empty.p_delivery_recipient, "");
 assert.equal(empty.p_delivery_phone, "");
 assert.equal(empty.p_delivery_email, "");
