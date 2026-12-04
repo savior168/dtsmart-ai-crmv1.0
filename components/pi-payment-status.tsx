@@ -1,19 +1,50 @@
+"use client";
+
 import type { PiPaymentStatusView } from "@/lib/finance/pi-payment-status";
-import { Info } from "lucide-react";
+import { Info, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const shipmentStatusHelp = [
-  "回款未登记：无到账记录，不可交货代",
-  "未到账：有效到账为 0，不可交货代",
-  "暂不可发：部分到账，但未开放部分交货",
-  "限额可发：部分到账，按本批 PI 售价核验可交额度",
-  "可发：足额到账；仍须满足备货与交接条件",
-  "待核对：回款数据异常，暂不可交货代",
-  "历史单：沿用原发货流程",
-  "未生效／未核算：单据未生效／缺少核算信息",
-].join("\n");
+  ["回款未登记", "无到账记录，不可交货代"],
+  ["未到账", "有效到账为 0，不可交货代"],
+  ["暂不可发", "部分到账，未开放部分交货"],
+  ["限额可发", "按本批 PI 售价核验额度"],
+  ["可发", "足额到账，仍需完成备货交接"],
+  ["待核对", "回款异常，暂不可交货代"],
+  ["历史单", "沿用原发货流程"],
+  ["未生效／未核算", "单据未生效或缺少核算信息"],
+] as const;
 
 export function PiPaymentStatusHeader() {
-  return <span className="inline-flex items-center gap-1 whitespace-nowrap">发货状态<button type="button" aria-label={`发货状态说明：${shipmentStatusHelp}`} title={shipmentStatusHelp} className="cursor-help rounded-full text-slate-400 outline-none focus-visible:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500"><Info size={14} aria-hidden="true" /></button></span>;
+  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!position) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!buttonRef.current?.contains(event.target as Node) && !panelRef.current?.contains(event.target as Node)) setPosition(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") { setPosition(null); buttonRef.current?.focus(); } };
+    const close = () => setPosition(null);
+    document.addEventListener("pointerdown", closeOnOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [position]);
+  const toggle = () => {
+    if (position) { setPosition(null); return; }
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPosition({ top: Math.min(rect.bottom + 8, window.innerHeight - 330), left: Math.max(8, Math.min(rect.left, window.innerWidth - 340)) });
+  };
+  return <span className="inline-flex items-center gap-1 whitespace-nowrap">发货状态<button ref={buttonRef} type="button" aria-label="查看发货状态说明" aria-expanded={!!position} aria-controls={position ? "pi-shipment-status-help" : undefined} onClick={toggle} className="rounded-full text-slate-400 outline-none hover:text-blue-600 focus-visible:text-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500"><Info size={14} aria-hidden="true" /></button>{position && createPortal(<div ref={panelRef} id="pi-shipment-status-help" role="dialog" aria-label="发货状态说明" style={{ position: "fixed", top: Math.max(8, position.top), left: position.left }} className="z-[100] w-[328px] max-h-[min(320px,calc(100vh-16px))] overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 text-left text-xs font-normal text-slate-700 shadow-xl"><div className="mb-2 flex items-center justify-between text-sm font-semibold text-slate-900">发货状态说明<button type="button" aria-label="关闭发货状态说明" onClick={() => setPosition(null)} className="rounded p-1 text-slate-500 hover:bg-slate-100"><X size={14}/></button></div><dl className="space-y-1.5">{shipmentStatusHelp.map(([label, detail]) => <div key={label} className="grid grid-cols-[88px_1fr] gap-2"><dt className="font-medium text-slate-900">{label}</dt><dd className="text-slate-600">{detail}</dd></div>)}</dl></div>, document.body)}</span>;
 }
 
 export function PiPaymentStatusBadge({ payment, inactive = false, showRate = false }: { payment?: PiPaymentStatusView | null; inactive?: boolean; showRate?: boolean }) {

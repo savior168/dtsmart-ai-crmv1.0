@@ -12,6 +12,8 @@ const cases = [
   ["导出不隐含预览", account("SALES", ["orders.view", "orders.export"]), "orders.preview", false],
   ["关闭备货页后不能预览", account("SALES", ["stock.preview"]), "stock.preview", false],
   ["备货预览不隐含导出", account("SALES", ["stock.view", "stock.preview"]), "stock.export", false],
+  ["跟单员获备货导出授权后可导出", account("ORDER_CLERK", ["stock.view", "stock.export"]), "stock.export", true],
+  ["跟单员关闭备货页面后不可导出", account("ORDER_CLERK", ["stock.export"]), "stock.export", false],
   ["跟单员可读全部PI", account("ORDER_CLERK", ["orders.view", "orders.data_all"]), "orders.data_all", true],
   ["跟单员未授权时不能修改备货", account("ORDER_CLERK", ["stock.view"]), "stock.update", false],
   ["跟单员明确授权后可修改备货", account("ORDER_CLERK", ["stock.view", "stock.update"]), "stock.update", true],

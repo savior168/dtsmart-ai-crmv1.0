@@ -53,8 +53,10 @@ const paymentBadge = readFileSync(new URL("../components/pi-payment-status.tsx",
 assert.match(paymentBadge, /LEGACY: "历史单"/);
 assert.match(paymentBadge, /UNRECORDED: "回款未登记", ZERO: "未到账"/);
 for (const label of ["回款未登记", "未到账", "暂不可发", "限额可发", "可发", "待核对", "历史单", "未生效／未核算"]) {
-  assert.ok(paymentBadge.includes(`${label}：`), `${label} must be explained in the status header`);
+  assert.ok(paymentBadge.includes(`["${label}",`), `${label} must be explained in the status header`);
 }
+assert.match(paymentBadge, /role="dialog" aria-label="发货状态说明"/);
+assert.doesNotMatch(paymentBadge, /title=\{shipmentStatusHelp\}/);
 for (const view of ["orders-view", "stock-orders-view"]) {
   assert.match(readFileSync(new URL(`../components/${view}.tsx`, import.meta.url), "utf8"), /<PiPaymentStatusHeader\/>/);
 }

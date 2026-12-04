@@ -127,7 +127,7 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
   { code: "supplier.documents.manage", label: "补录供应商送货单凭证", group: "采购管理", description: "仓库登记后补录真实纸单号与上传影像；须同时有查看凭证权限", kind: "ACTION" },
   { code: "stock.prepare", label: "完善备货信息", group: "采购管理", description: "仓库员完善历史报价产生的备货草稿；PI明细由销售在PI订单中修改", kind: "ACTION" },
   { code: "stock.submit", label: "确认备货草稿", group: "采购管理", description: "仓库员确认历史报价产生的备货草稿；PI由销售确认后自动提交", kind: "ACTION" },
-  { code: "stock.export", label: "导出备货单", group: "采购管理", description: "按备货模板导出备货Excel", kind: "ACTION" },
+  { code: "stock.export", label: "导出备货单", group: "采购管理", description: "导出有权查看的正式备货单（Excel、PDF、打印）", kind: "ACTION" },
 
   { code: "finance.ledger.view", label: "订单核算", group: "财务管理", description: "查看PI回款、财务费用和最新成本口径应计提成金额；纯利另行授权", kind: "PAGE" },
   { code: "finance.ledger.data_all", label: "查看全部PI订单核算", group: "财务管理", description: "查看全部PI的回款、费用汇总与流水，并按所属销售员筛选；未授权时仅查看本人负责的PI", kind: "DATA" },
