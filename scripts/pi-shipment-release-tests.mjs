@@ -4,6 +4,7 @@ import { evaluatePermission, PERMISSION_CATALOG } from "../lib/auth/permissions.
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const migration = read("../supabase/migrations/20261204020000_pi_shipment_finance_confirmation.sql");
+const handoffMigration = read("../supabase/migrations/20261204040000_pi_shipment_release_handoff.sql");
 const route = read("../app/api/finance/shipment-release/route.ts");
 const ledger = read("../components/pi-finance-ledger.tsx");
 const badge = read("../components/pi-payment-status.tsx");
@@ -30,4 +31,9 @@ assert.match(ledger, /我已核实实际到账及剩余应收/);
 assert.match(ledger, /财务已放行 · 仍有待收货款/);
 assert.match(badge, /RELEASED: "财务放行"/);
 assert.match(statusQuery, /state: "RELEASED"/);
+assert.match(handoffMigration, /item\.shipped_quantity<item\.quantity/);
+assert.match(handoffMigration, /PI_SHIPMENT_RELEASE_CHANGED/);
+assert.match(handoffMigration, /OUTSTANDING_BALANCE/);
+assert.match(read("../app/api/finance/pi-ledger/route.ts"), /shipment_release_block_reason/);
+assert.match(read("../app/api/finance/pi-ledger/route.ts"), /activeRelease && !recentReleases\.some/);
 console.log("Finance-only shipment release boundaries and UI contracts passed");

@@ -171,7 +171,7 @@ assert.match(crossCurrencyMigration, /perform 1 from public\.stock_orders where 
 assert.match(ledgerRoute, /receipt_fx_order_per_unit: original\.receipt_fx_order_per_unit/);
 assert.match(ledgerRoute, /canRecordReceipt \? admin\.from\("pi_payment_accounts"\)/);
 assert.match(ledgerRoute, /order\.currency === "CNY" \? amountCny : convertPiReceipt/);
-assert.match(ledgerRoute, /sourceChunks, entries, accounts, policyResult, reviewHash, reviewResult, settlementResult, commissionResult, releaseResult, releaseValidResult\] = await Promise\.all/);
+assert.match(ledgerRoute, /sourceChunks, entries, accounts, policyResult, reviewHash, reviewResult, settlementResult, commissionResult, allReleases, releaseValidResult\] = await Promise\.all/);
 assert.match(ledgerView, /currency: kind === "RECEIPT" \? receiptCurrency : "CNY"/);
 assert.match(ledgerView, /<th className="px-3 py-2">PI金额<\/th><th className="px-3 py-2">实收<\/th><th className="px-3 py-2">待收<\/th>/);
 assert.doesNotMatch(ledgerView, /<th[^>]*>PI销售额 CNY<\/th>|<th[^>]*>实收 CNY<\/th>/);

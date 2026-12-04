@@ -4,7 +4,7 @@ import { sqlErrorMessage } from "@/lib/sales-flow";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const reasonCodes = new Set(["FX_DIFFERENCE", "BANK_FEE", "ROUNDING", "OTHER"]);
+const reasonCodes = new Set(["FX_DIFFERENCE", "BANK_FEE", "ROUNDING", "OUTSTANDING_BALANCE", "OTHER"]);
 
 async function checkOrderScope(orderId: string, account: Awaited<ReturnType<typeof requirePermission>>["account"]) {
   if (!uuid.test(orderId)) throw new Error("PI编号无效");

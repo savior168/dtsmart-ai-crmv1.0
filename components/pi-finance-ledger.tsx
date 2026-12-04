@@ -39,6 +39,7 @@ type Detail = { order: OrderBase & { status: string; payment_account_id: string 
     confirmed_by_name: string; confirmed_at: string; expires_at: string; revoked_by_name: string | null;
     revoked_at: string | null; revocation_note: string | null }>;
   active_release_id: string | null; can_manage_shipment_release: boolean;
+  shipment_release_block_reason: string | null;
   commission_adjustment: { amount_cny: number; reason: string; created_at: string } | null;
   settlement_month: string | null; settlement_updated_at: string | null;
   payment_status: PiPaymentStatus;
@@ -572,14 +573,23 @@ export function PiFinanceLedger() {
               className="rounded-lg border border-rose-300 px-3 text-rose-700 disabled:opacity-50">撤销放行</button>
           </div> : null}
         </div> : null}
-        {!detail.active_release_id && detail.can_manage_shipment_release
+        {!detail.active_release_id && detail.can_manage_shipment_release && detail.shipment_release_block_reason
+          ? <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">{detail.shipment_release_block_reason}</p> : null}
+        {!detail.active_release_id && detail.can_manage_shipment_release && !detail.shipment_release_block_reason
           && (detail.payment_status.state === "PARTIAL" || detail.payment_status.state === "PARTIAL_BLOCKED") ? <div className="mt-3 space-y-2">
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            PI应收 {detail.payment_status.currency} {Number(detail.order.total_amount).toFixed(2)}；
+            已收 {detail.payment_status.currency} {detail.payment_status.received.toFixed(2)}；
+            仍待收 {detail.payment_status.currency} {detail.payment_status.due.toFixed(2)}。
+            确认后可交货代全部剩余产品，但待收款不会变为已收。
+          </p>
           <div className="grid gap-2 sm:grid-cols-2">
             <label>原因类型 <span className="text-rose-600">*</span><select value={releaseReasonCode}
               onChange={(event) => setReleaseReasonCode(event.target.value)} className="mt-1 h-9 w-full rounded-lg border px-2">
               <option value="">请选择原因</option>
               <option value="FX_DIFFERENCE">汇率差</option><option value="BANK_FEE">银行手续费</option>
               <option value="ROUNDING">尾差</option><option value="OTHER">其他已核实原因</option>
+              <option value="OUTSTANDING_BALANCE">未收尾款仍同意发货</option>
             </select></label>
             <label>回款凭证号（选填）<input value={releaseReference} maxLength={120}
               onChange={(event) => setReleaseReference(event.target.value)} className="mt-1 h-9 w-full rounded-lg border px-2" /></label>

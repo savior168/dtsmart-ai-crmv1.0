@@ -82,22 +82,24 @@ begin
     raise exception 'Unconfirmed PI was released';
   end if;
   release_row := public.confirm_pi_shipment_release('99999999-9999-4999-8999-999999999993',
-    'FX_DIFFERENCE','Bank exchange rate shortfall checked', 'TEST-RECEIPT-1');
+    'OUTSTANDING_BALANCE','Customer balance confirmed for later collection', 'TEST-RECEIPT-1');
   if release_row.status <> 'CONFIRMED' or not public.pi_shipment_release_is_valid(release_row.sales_order_id) then
     raise exception 'Finance confirmation did not release the PI';
   end if;
-  perform set_config('request.jwt.claim.sub','88888888-8888-4888-8888-888888888882',true);
-  perform public.record_stock_shipment_quantities('99999999-9999-4999-8999-999999999994',
-    '[{"item_id":"99999999-9999-4999-8999-999999999996","quantity":10}]'::jsonb,
-    (select updated_at from public.stock_orders where id='99999999-9999-4999-8999-999999999994'),
-    'Isolated carrier handoff',0,0,0);
-  if not public.pi_shipment_release_is_valid(release_row.sales_order_id) then
-    raise exception 'Handoff invalidated the release before PI or receipt changed';
+  if not exists (select 1 from public.system_notifications
+      where recipient_id='88888888-8888-4888-8888-888888888882'
+        and type='PI_SHIPMENT_RELEASE_CHANGED' and title='财务已放行交货代'
+        and href='/stock-orders/99999999-9999-4999-8999-999999999994') then
+    raise exception 'Warehouse was not notified of finance release';
   end if;
-  perform set_config('request.jwt.claim.sub','88888888-8888-4888-8888-888888888881',true);
   perform public.revoke_pi_shipment_release(release_row.id,'Customer requested a hold');
   if public.pi_shipment_release_is_valid(release_row.sales_order_id) then
     raise exception 'Revoked release remained valid';
+  end if;
+  if not exists (select 1 from public.system_notifications
+      where recipient_id='88888888-8888-4888-8888-888888888882'
+        and type='PI_SHIPMENT_RELEASE_CHANGED' and title='财务已撤销交货代放行') then
+    raise exception 'Warehouse was not notified of finance revocation';
   end if;
   release_row := public.confirm_pi_shipment_release('99999999-9999-4999-8999-999999999993',
     'ROUNDING','Confirmed bank rounding difference',null);
@@ -121,6 +123,25 @@ begin
   if public.pi_shipment_release_is_valid(release_row.sales_order_id) then
     raise exception 'PI revision did not invalidate release';
   end if;
+  release_row := public.confirm_pi_shipment_release('99999999-9999-4999-8999-999999999993',
+    'OTHER','Rechecked after PI revision',null);
+  perform set_config('request.jwt.claim.sub','88888888-8888-4888-8888-888888888882',true);
+  perform public.record_stock_shipment_quantities('99999999-9999-4999-8999-999999999994',
+    '[{"item_id":"99999999-9999-4999-8999-999999999996","quantity":10}]'::jsonb,
+    (select updated_at from public.stock_orders where id='99999999-9999-4999-8999-999999999994'),
+    'Isolated carrier handoff',0,0,0);
+  if not public.pi_shipment_release_is_valid(release_row.sales_order_id) then
+    raise exception 'Handoff invalidated the release before PI or receipt changed';
+  end if;
+  perform set_config('request.jwt.claim.sub','88888888-8888-4888-8888-888888888881',true);
+  perform public.revoke_pi_shipment_release(release_row.id,'Shipment already completed');
+  begin
+    perform public.confirm_pi_shipment_release('99999999-9999-4999-8999-999999999993',
+      'OTHER','Already shipped must not be released again',null);
+    raise exception 'Fully shipped PI was incorrectly released';
+  exception when others then
+    if sqlerrm not like '%已全部交货代%' then raise; end if;
+  end;
 end $$;
 
 rollback;
