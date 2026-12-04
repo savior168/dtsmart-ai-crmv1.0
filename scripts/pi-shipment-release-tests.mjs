@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { evaluatePermission, PERMISSION_CATALOG } from "../lib/auth/permissions.ts";
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const migration = read("../supabase/migrations/20261204020000_pi_shipment_finance_confirmation.sql");
+const route = read("../app/api/finance/shipment-release/route.ts");
+const ledger = read("../components/pi-finance-ledger.tsx");
+const badge = read("../components/pi-payment-status.tsx");
+const statusQuery = read("../lib/finance/pi-payment-status-query.ts");
+
+assert.ok(PERMISSION_CATALOG.some((item) => item.code === "finance.shipment_release.manage" && item.kind === "ACTION"));
+assert.equal(evaluatePermission({ role: "ADMIN", permissions: [] }, "finance.shipment_release.manage"), true);
+assert.equal(evaluatePermission({ role: "FINANCE", permissions: ["finance.ledger.view", "finance.shipment_release.manage"] }, "finance.shipment_release.manage"), true);
+assert.equal(evaluatePermission({ role: "WAREHOUSE", permissions: ["stock.update"] }, "finance.shipment_release.manage"), false);
+assert.match(migration, /values \('FINANCE'\)|role_code='FINANCE'/);
+assert.match(migration, /receipts\.received_amount>0 and receipts\.received_amount<pi\.total_amount/);
+assert.match(migration, /pi\.pi_revision=r\.pi_revision/);
+assert.match(migration, /receipts\.receipt_count=r\.receipt_count/);
+assert.match(migration, /r\.expires_at>clock_timestamp\(\)/);
+assert.match(read("../supabase/migrations/20261127025134_pi_finance_ledger.sql"), /if net_received<=0 then raise exception/);
+assert.match(migration, /if not release_valid and net_received<pi\.total_amount/);
+assert.match(migration, /if not release_valid and \(\(remaining_units=0/);
+assert.match(migration, /grant execute on function public\.confirm_pi_shipment_release\(uuid,text,text,text\) to authenticated/);
+assert.match(migration, /revoke all on public\.pi_shipment_releases from public,anon,authenticated/);
+assert.match(route, /requirePermission\("finance\.shipment_release\.manage"\)/);
+assert.match(route, /supabase\.rpc\("confirm_pi_shipment_release"/);
+assert.match(route, /supabase\.rpc\("revoke_pi_shipment_release"/);
+assert.match(ledger, /我已核实实际到账及剩余应收/);
+assert.match(ledger, /财务已放行 · 仍有待收货款/);
+assert.match(badge, /RELEASED: "财务放行"/);
+assert.match(statusQuery, /state: "RELEASED"/);
+console.log("Finance-only shipment release boundaries and UI contracts passed");

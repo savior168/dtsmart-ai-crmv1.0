@@ -35,6 +35,10 @@ type Summary = { received_order_currency: number; received_cny: number | null; o
   settlement_profit_cny: number | null; receipt_difference_cny: number | null;
   calculation_ready: boolean };
 type Detail = { order: OrderBase & { status: string; payment_account_id: string | null }; entries: Entry[];
+  shipment_releases: Array<{ id: string; status: string; reason_code: string; reason: string;
+    confirmed_by_name: string; confirmed_at: string; expires_at: string; revoked_by_name: string | null;
+    revoked_at: string | null; revocation_note: string | null }>;
+  active_release_id: string | null; can_manage_shipment_release: boolean;
   commission_adjustment: { amount_cny: number; reason: string; created_at: string } | null;
   settlement_month: string | null; settlement_updated_at: string | null;
   payment_status: PiPaymentStatus;
@@ -120,6 +124,11 @@ export function PiFinanceLedger() {
   const [settlementInput, setSettlementInput] = useState("");
   const [commissionInput, setCommissionInput] = useState("");
   const [commissionReason, setCommissionReason] = useState("");
+  const [releaseReasonCode, setReleaseReasonCode] = useState("");
+  const [releaseReason, setReleaseReason] = useState("");
+  const [releaseReference, setReleaseReference] = useState("");
+  const [releaseAcknowledged, setReleaseAcknowledged] = useState(false);
+  const [releaseRevokeReason, setReleaseRevokeReason] = useState("");
   const detailRequest = useRef(0);
   const pendingRecordRequest = useRef<string | null>(null);
   const pendingReverseRequest = useRef<string | null>(null);
@@ -198,6 +207,8 @@ export function PiFinanceLedger() {
     if (id && document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
     detailRequest.current++; setDetail(null); setSelectedId(id); setReverseId(""); setReverseReason(""); setAmount(""); setReceiptFx(""); setOrderFx(""); setReceiptCurrency(""); setPaymentAccountId("");
     setCostsVerified(false);
+    setReleaseReasonCode(""); setReleaseReason(""); setReleaseReference("");
+    setReleaseAcknowledged(false); setReleaseRevokeReason("");
   }
   useEffect(() => {
     if (detail?.can_record_receipt === false && detail.can_record_expense) setKind("INTERNATIONAL_LOGISTICS");
@@ -342,6 +353,41 @@ export function PiFinanceLedger() {
       await loadDetail(detail.order.id);
       await refreshOrders();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "提成金额保存失败"); }
+    finally { setBusy(false); }
+  }
+  async function confirmShipmentRelease() {
+    if (!detail || busy || !detail.can_manage_shipment_release || !releaseAcknowledged || !releaseReasonCode
+      || releaseReason.trim().length < 5 || releaseReason.trim().length > 500) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/finance/shipment-release", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order_id: detail.order.id, reason_code: releaseReasonCode,
+          reason: releaseReason.trim(), receipt_reference: releaseReference.trim() }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "财务放行失败");
+      setReleaseReason(""); setReleaseReference(""); setReleaseAcknowledged(false);
+      await loadDetail(detail.order.id);
+      await refreshOrders();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "财务放行失败"); }
+    finally { setBusy(false); }
+  }
+  async function revokeShipmentRelease() {
+    if (!detail?.active_release_id || busy || !detail.can_manage_shipment_release
+      || releaseRevokeReason.trim().length < 5 || releaseRevokeReason.trim().length > 500) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/finance/shipment-release", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ release_id: detail.active_release_id, note: releaseRevokeReason.trim() }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "撤销放行失败");
+      setReleaseRevokeReason("");
+      await loadDetail(detail.order.id);
+      await refreshOrders();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "撤销放行失败"); }
     finally { setBusy(false); }
   }
   const canWrite = kind === "RECEIPT" ? detail?.can_record_receipt : detail?.can_record_expense;
@@ -512,6 +558,46 @@ export function PiFinanceLedger() {
           </div> : null}
         </div>
       </section>
+      {detail.payment_status.state !== "LEGACY" ? <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+        <h2 className="font-semibold text-slate-900">财务发货放行</h2>
+        <p className="mt-1 text-xs text-slate-600">仅影响仓库交货代额度，不改变已收、待收、利润或提成。有效回款为 0 时不可放行；PI或回款变更、撤销或到期后自动失效。</p>
+        {detail.active_release_id ? <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+          <p className="font-medium text-emerald-900">财务已放行 · 仍有待收货款</p>
+          {detail.shipment_releases.filter((item) => item.id === detail.active_release_id).map((item) =>
+            <p key={item.id} className="mt-1 text-xs text-emerald-800">{item.confirmed_by_name} · {new Date(item.confirmed_at).toLocaleString("zh-CN")} · {item.reason} · 到期 {new Date(item.expires_at).toLocaleString("zh-CN")}</p>)}
+          {detail.can_manage_shipment_release ? <div className="mt-2 flex flex-wrap gap-2">
+            <input aria-label="撤销放行原因" placeholder="撤销原因（至少5字）" maxLength={500} value={releaseRevokeReason}
+              onChange={(event) => setReleaseRevokeReason(event.target.value)} className="h-9 min-w-52 flex-1 rounded-lg border px-2" />
+            <button type="button" disabled={busy || releaseRevokeReason.trim().length < 5} onClick={() => void revokeShipmentRelease()}
+              className="rounded-lg border border-rose-300 px-3 text-rose-700 disabled:opacity-50">撤销放行</button>
+          </div> : null}
+        </div> : null}
+        {!detail.active_release_id && detail.can_manage_shipment_release
+          && (detail.payment_status.state === "PARTIAL" || detail.payment_status.state === "PARTIAL_BLOCKED") ? <div className="mt-3 space-y-2">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label>原因类型 <span className="text-rose-600">*</span><select value={releaseReasonCode}
+              onChange={(event) => setReleaseReasonCode(event.target.value)} className="mt-1 h-9 w-full rounded-lg border px-2">
+              <option value="">请选择原因</option>
+              <option value="FX_DIFFERENCE">汇率差</option><option value="BANK_FEE">银行手续费</option>
+              <option value="ROUNDING">尾差</option><option value="OTHER">其他已核实原因</option>
+            </select></label>
+            <label>回款凭证号（选填）<input value={releaseReference} maxLength={120}
+              onChange={(event) => setReleaseReference(event.target.value)} className="mt-1 h-9 w-full rounded-lg border px-2" /></label>
+          </div>
+          <label className="block">核实原因 <span className="text-rose-600">*</span><textarea value={releaseReason} maxLength={500}
+            onChange={(event) => setReleaseReason(event.target.value)} rows={2} placeholder="说明差额来源和核对依据，不得将未收尾款当作已收"
+            className="mt-1 w-full rounded-lg border p-2" /></label>
+          <label className="flex items-start gap-2 text-xs text-slate-700"><input type="checkbox" checked={releaseAcknowledged}
+            onChange={(event) => setReleaseAcknowledged(event.target.checked)} className="mt-0.5" />
+            我已核实实际到账及剩余应收；放行仅解除交货代限额，不代表客户已结清。</label>
+          <button type="button" disabled={busy || !releaseAcknowledged || !releaseReasonCode || releaseReason.trim().length < 5}
+            onClick={() => void confirmShipmentRelease()} className="rounded-lg bg-blue-600 px-3 py-2 text-white disabled:opacity-50">确认财务放行</button>
+        </div> : null}
+        {detail.shipment_releases.length ? <details className="mt-3 text-xs text-slate-600"><summary className="cursor-pointer">查看放行记录</summary>
+          <ul className="mt-2 space-y-1">{detail.shipment_releases.map((item) =>
+            <li key={item.id}>{new Date(item.confirmed_at).toLocaleString("zh-CN")} · {item.confirmed_by_name} · {item.status === "REVOKED" ? "已撤销" : detail.active_release_id === item.id ? "生效中" : "已失效"} · {item.reason}{item.revocation_note ? `；撤销：${item.revocation_note}` : ""}</li>)}</ul>
+        </details> : null}
+      </section> : null}
       <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
         <div className="flex flex-wrap items-end gap-2"><label>结算月份
           <input type="month" value={settlementInput} disabled={!detail.can_record_expense || busy}

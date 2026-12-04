@@ -1,5 +1,5 @@
 export type PiPaymentStatus = {
-  state: "LEGACY" | "PAID" | "PARTIAL" | "PARTIAL_BLOCKED" | "UNRECORDED" | "ZERO" | "INVALID";
+  state: "LEGACY" | "PAID" | "PARTIAL" | "PARTIAL_BLOCKED" | "RELEASED" | "UNRECORDED" | "ZERO" | "INVALID";
   currency: string;
   received: number;
   due: number;

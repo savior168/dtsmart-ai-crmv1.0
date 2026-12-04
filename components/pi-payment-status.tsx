@@ -10,6 +10,7 @@ const shipmentStatusHelp = [
   ["未到账", "有效到账为 0，不可交货代"],
   ["暂不可发", "部分到账，未开放部分交货"],
   ["限额可发", "按本批 PI 售价核验额度"],
+  ["财务放行", "财务核实后例外放行；不代表已结清"],
   ["可发", "足额到账，仍需完成备货交接"],
   ["待核对", "回款异常，暂不可交货代"],
   ["历史单", "沿用原发货流程"],
@@ -50,13 +51,14 @@ export function PiPaymentStatusHeader() {
 export function PiPaymentStatusBadge({ payment, inactive = false, showRate = false }: { payment?: PiPaymentStatusView | null; inactive?: boolean; showRate?: boolean }) {
   if (inactive) return <span className="text-xs text-slate-500">未生效</span>;
   if (!payment) return <span className="text-xs text-slate-500">未核算</span>;
-  const labels = { LEGACY: "历史单", PAID: "可发", PARTIAL: "限额可发", PARTIAL_BLOCKED: "暂不可发", UNRECORDED: "回款未登记", ZERO: "未到账", INVALID: "待核对" };
-  const descriptions = { LEGACY: "按原流程发货，不受回款限制", PAID: "已足额到账，可交货代", PARTIAL: "按已收款覆盖金额限额交货", PARTIAL_BLOCKED: "部分到账，当前规则不允许交货", UNRECORDED: "尚未登记到账，不能交货代", ZERO: "无有效到账，不能交货代", INVALID: "回款金额或币种异常，不能交货代" };
+  const labels = { LEGACY: "历史单", PAID: "可发", PARTIAL: "限额可发", PARTIAL_BLOCKED: "暂不可发", RELEASED: "财务放行", UNRECORDED: "回款未登记", ZERO: "未到账", INVALID: "待核对" };
+  const descriptions = { LEGACY: "按原流程发货，不受回款限制", PAID: "已足额到账，可交货代", PARTIAL: "按已收款覆盖金额限额交货", PARTIAL_BLOCKED: "部分到账，当前规则不允许交货", RELEASED: "财务已确认例外放行；未结清货款仍需继续跟进", UNRECORDED: "尚未登记到账，不能交货代", ZERO: "无有效到账，不能交货代", INVALID: "回款金额或币种异常，不能交货代" };
   const colors = {
     LEGACY: "border-slate-200 bg-slate-50 text-slate-700",
     PAID: "border-emerald-200 bg-emerald-50 text-emerald-800",
     PARTIAL: "border-blue-200 bg-blue-50 text-blue-800",
     PARTIAL_BLOCKED: "border-amber-200 bg-amber-50 text-amber-800",
+    RELEASED: "border-emerald-200 bg-emerald-50 text-emerald-800",
     UNRECORDED: "border-amber-200 bg-amber-50 text-amber-800",
     ZERO: "border-amber-200 bg-amber-50 text-amber-800",
     INVALID: "border-rose-200 bg-rose-50 text-rose-800",

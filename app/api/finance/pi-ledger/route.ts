@@ -269,7 +269,7 @@ export async function GET(request: NextRequest) {
       .eq("sales_order_id", orderId).order("created_at", { ascending: true }).order("id")
       .range(offset, offset + 999));
     const canRecordReceipt = hasPermission(account, "finance.receipts.manage");
-    const [piLines, sourceChunks, entries, accounts, policyResult, reviewHash, reviewResult, settlementResult, commissionResult] = await Promise.all([
+    const [piLines, sourceChunks, entries, accounts, policyResult, reviewHash, reviewResult, settlementResult, commissionResult, releaseResult, releaseValidResult] = await Promise.all([
       piLinesPromise,
       sourcesPromise,
       entriesPromise,
@@ -282,6 +282,9 @@ export async function GET(request: NextRequest) {
       admin.from("pi_finance_settlement_months").select("settlement_month,updated_at").eq("sales_order_id", orderId).maybeSingle(),
       admin.from("pi_finance_commission_adjustments").select("snapshot_hash,amount_cny,reason,created_at")
         .eq("sales_order_id", orderId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle(),
+      admin.from("pi_shipment_releases").select("id,status,reason_code,reason,receipt_reference,confirmed_by,confirmed_at,expires_at,revoked_by,revoked_at,revocation_note,pi_revision,pi_currency,pi_total_amount,receipt_count,received_amount")
+        .eq("sales_order_id", orderId).order("confirmed_at", { ascending: false }).limit(10),
+      admin.rpc("pi_shipment_release_is_valid", { p_order_id: orderId }),
     ]);
     const sources = sourceChunks.flat();
     if (accounts?.error) throw accounts.error;
@@ -308,6 +311,26 @@ export async function GET(request: NextRequest) {
         direction: Number(entry.direction), applied_order_amount: entry.applied_order_amount,
         receipt_fx_order_per_unit: entry.receipt_fx_order_per_unit })),
       shipmentPolicy.allow_partial_paid_handoff);
+    if (releaseResult.error) throw releaseResult.error;
+    if (releaseValidResult.error) throw releaseValidResult.error;
+    const actorIds = [...new Set((releaseResult.data || []).flatMap((row) =>
+      [row.confirmed_by, row.revoked_by].filter((id): id is string => Boolean(id))))];
+    const actorResult = actorIds.length ? await admin.from("users").select("id,name,email").in("id", actorIds) : null;
+    if (actorResult?.error) throw actorResult.error;
+    const actorNames = new Map((actorResult?.data || []).map((actor) => [actor.id, actor.name || actor.email]));
+    const shipmentReleases = (releaseResult.data || []).map((row) => ({ ...row,
+      confirmed_by_name: actorNames.get(row.confirmed_by) || "已离职用户",
+      revoked_by_name: row.revoked_by ? actorNames.get(row.revoked_by) || "已离职用户" : null }));
+    const receiptEntries = entries.filter((entry) => entry.entry_kind === "RECEIPT");
+    const activeRelease = releaseValidResult.data === true ? shipmentReleases.find((row) =>
+      row.status === "CONFIRMED" && Date.parse(row.expires_at) > Date.now()
+      && Number(row.pi_revision) === Number(order.pi_revision) && row.pi_currency === order.currency
+      && Number(row.pi_total_amount) === Number(order.total_amount)
+      && Number(row.receipt_count) === receiptEntries.length
+      && Math.round(Number(row.received_amount) * 100) === Math.round(paymentStatus.received * 100)) : null;
+    const effectivePaymentStatus = releaseValidResult.data === true
+      && (paymentStatus.state === "PARTIAL" || paymentStatus.state === "PARTIAL_BLOCKED")
+      ? { ...paymentStatus, state: "RELEASED" as const } : paymentStatus;
     const { data: latestReview, error: reviewError } = reviewResult;
     if (reviewError) throw reviewError;
     const { data: settlement, error: settlementError } = settlementResult;
@@ -331,7 +354,10 @@ export async function GET(request: NextRequest) {
     }) : summary;
     const activeAdjustment = reviewedSummary.commission_reference_cny !== null && commissionAdjustment?.snapshot_hash === reviewHash
       ? commissionAdjustment : null;
-    return NextResponse.json({ order, entries, payment_accounts: accounts?.data || [], payment_status: paymentStatus,
+    return NextResponse.json({ order, entries, payment_accounts: accounts?.data || [], payment_status: effectivePaymentStatus,
+      shipment_releases: shipmentReleases,
+      active_release_id: activeRelease?.id || null,
+      can_manage_shipment_release: hasPermission(account, "finance.shipment_release.manage"),
       commission_adjustment: activeAdjustment,
       settlement_month: settlement?.settlement_month?.slice(0, 7) || piFinanceMonth(order.confirmed_at || order.created_at),
       settlement_updated_at: settlement?.updated_at || null,
