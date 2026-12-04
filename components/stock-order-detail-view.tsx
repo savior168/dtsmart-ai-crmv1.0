@@ -903,7 +903,7 @@ export function StockOrderDetailView({ id }: { id: string }) {
             >
               查看PI订单 {o.warehouse_reference_number || o.order_number}
             </Link> : null}
-            {data.can_preview && o.status !== "CANCELLED" ? <Link href={`/stock-orders/${id}/preview`} className="inline-flex h-9 items-center rounded-lg border px-3 text-sm text-blue-700">预览{data.can_export ? " / 打印" : "草稿"}</Link> : null}
+            {data.can_preview && o.status !== "CANCELLED" ? <Link href={`/stock-orders/${id}/preview`} className="inline-flex h-9 items-center rounded-lg border px-3 text-sm text-blue-700">{o.status === "DRAFT" ? data.recalled_pi ? "预览撤回记录" : "预览草稿" : data.can_export ? "预览 / 打印" : "预览备货单"}</Link> : null}
             {data.can_export ? <details className="relative z-20">
               <summary className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-lg border bg-white px-3 text-sm text-emerald-700 hover:bg-emerald-50"><FileDown size={16} />导出备货单<span aria-hidden="true">▾</span></summary>
               <div className="absolute right-0 top-full mt-1 min-w-44 rounded-lg border bg-white p-1 shadow-lg">

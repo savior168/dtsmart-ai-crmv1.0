@@ -578,6 +578,9 @@ assert.match(read("components/order-print-preview.tsx"), /预计备货完成日�
 assert.match(read("components/order-print-preview.tsx"), /"成本单价"[\s\S]*estimated_unit_cost_cny/, "备货单成本列头不应额外添加人民币后缀");
 assert.equal([...read("components/order-print-preview.tsx").matchAll(/text-\[#986C47\]/g)].length, 3, "整单、唛头与单项理货说明应使用一致且克制的浅色字体");
 assert.match(read("components/order-print-preview.tsx"), /stock\.order\.shipping_mark[\s\S]*唛头：\{stock\.order\.shipping_mark\}/, "备货单预览和打印应显示唛头");
+assert.match(read("components/stock-order-detail-view.tsx"), /o\.status === "DRAFT" \? data\.recalled_pi \? "预览撤回记录" : "预览草稿" : data\.can_export \? "预览 \/ 打印" : "预览备货单"/, "正式备货单不能因无导出权限被误称为草稿");
+assert.match(read("components/stock-orders-view.tsx"), /row\.status==="DRAFT"\?row\.warehouse_reference_number\?"预览撤回记录":"预览草稿":data\.can_export\?"预览 \/ 打印":"预览备货单"/, "备货列表与详情应使用一致的预览状态文案");
+assert.match(read("components/order-print-preview.tsx"), /payload\.order\.status === "DRAFT"[\s\S]*payload\.order\.status === "CANCELLED"[\s\S]*当前单据已正式提交，但您的角色没有导出权限/, "单据预览应区分生命周期和导出权限");
 assert.match(read("components/stock-order-detail-view.tsx"), /data\.can_view_supplier_code \? \"供应商编码\" : \"回货进度\",\s*\"累计已回货\"[\s\S]*item\.warehouse_supplier_code[\s\S]*item\.received_quantity/, "仓库详情应按角色展示供应商编码或回货进度");
 assert.ok(!sheet.D13?.v, "收货信息不得再把标签和值分开放在相隔数列的单元格");
 assert.ok(sheet["!merges"].some(({ s, e }) => s.r === 12 && s.c === 0 && e.r === 12 && e.c === 5), "收货信息每行需合并为完整的单项信息单元格");

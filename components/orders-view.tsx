@@ -363,7 +363,7 @@ export function OrdersView({ initialFilters = {}, canFilterOwner = false, initia
                           <div className="flex items-center gap-2">
                             <Link href={`/orders/${row.id}`} className="whitespace-nowrap font-medium text-blue-600 hover:underline">查看详情</Link>
                             <RowActionMenu ariaLabel={`订单 ${row.warehouse_reference_number || row.order_number} 的更多操作`} label="更多">
-                              {canPreview && row.confirmation_method === "DIRECT_PI" ? <RowActionItem onClick={() => router.push(`/orders/${row.id}/preview`)}>预览{row.status === "DRAFT" ? "草稿" : " / 打印"}</RowActionItem> : null}
+                              {canPreview && row.confirmation_method === "DIRECT_PI" && row.status !== "CANCELLED" ? <RowActionItem onClick={() => router.push(`/orders/${row.id}/preview`)}>{row.status === "DRAFT" ? "预览草稿" : canExport ? "预览 / 打印" : "预览PI单"}</RowActionItem> : null}
                               {canExport && row.confirmation_method === "DIRECT_PI" && !["DRAFT","CANCELLED"].includes(row.status) ? <><RowActionItem disabled={singleExportId !== null} onClick={() => void exportOne(row)}>{singleExportId === row.id ? "导出中…" : "导出 Excel"}</RowActionItem><RowActionItem onClick={() => window.open(`/orders/${row.id}/preview?export=pdf`, "_blank", "noopener,noreferrer")}>导出 PDF</RowActionItem></> : null}
                               {row.can_delete_draft ? <RowActionItem tone="danger" onClick={() => void prepareDelete(row)}>删除草稿</RowActionItem> : null}
                               {row.can_delete_cancelled ? <RowActionItem tone="danger" onClick={() => void prepareDelete(row)}>{row.deleted_at ? "核查永久删除" : "删除已取消PI"}</RowActionItem> : null}

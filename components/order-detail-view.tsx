@@ -380,7 +380,7 @@ export function OrderDetailView({ id }: { id: string }) {
           </Link>
           <div className="flex flex-wrap gap-2">
             {directPi && data.stock_order && o.status !== "DRAFT" ? <button type="button" disabled={loading} onClick={() => void load()} className="inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm disabled:opacity-50"><RefreshCw size={15}/>刷新备货进度</button> : null}
-            {data.can_preview && directPi && o.status !== "CANCELLED" ? <Link href={`/orders/${id}/preview`} className="inline-flex h-9 items-center rounded-lg border px-3 text-sm text-blue-700">预览{data.can_export ? " / 打印" : "草稿"}</Link> : null}
+            {data.can_preview && directPi && o.status !== "CANCELLED" ? <Link href={`/orders/${id}/preview`} className="inline-flex h-9 items-center rounded-lg border px-3 text-sm text-blue-700">{o.status === "DRAFT" ? "预览草稿" : data.can_export ? "预览 / 打印" : "预览PI单"}</Link> : null}
             {data.can_export ? <details className="relative z-20">
               <summary className="flex h-9 cursor-pointer list-none items-center gap-2 rounded-lg border bg-white px-3 text-sm text-violet-700 hover:bg-violet-50"><FileDown size={16} />导出{directPi ? " PI" : "历史订单"}<span aria-hidden="true">▾</span></summary>
               <div className="absolute right-0 top-full mt-1 min-w-44 rounded-lg border bg-white p-1 shadow-lg">
