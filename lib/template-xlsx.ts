@@ -37,6 +37,7 @@ type StockExportData = {
   customer_name?: string | null;
   destination_country?: string | null;
   stocking_requirements?: string | null;
+  shipping_mark?: string | null;
   status_note?: string | null;
   order_change_note?: string | null;
   expected_ready_at?: string | null;
@@ -366,6 +367,7 @@ export async function buildStockWorkbook(stock: StockExportData, items: (QuoteIt
     ["M3", stock.expected_ready_at?.slice(0, 10) || ""], ["N3", stock.shipped_at?.slice(0, 10) || ""],
     ["K4", [stock.stocking_requirements?.trim() || "常规理货", (options.requirementAttachments || []).some((attachment) => attachment.lineNumber === null) ? `理货图片：${options.requirementAttachments?.filter((attachment) => attachment.lineNumber === null).length} 张，点击缩略图查看原图` : ""].filter(Boolean).join("\n")],
     ["C5", changes[0] || ""], ["C6", changes[1] || ""], ["C7", changes.slice(2).join("；")],
+    ["D8", stock.shipping_mark?.trim() || ""],
     ["D9", [`货代收货信息：`, `收货人：${stock.forwarder_recipient || "未填写"}`, `电话：${stock.forwarder_phone || "未填写"}`, `地址：${stock.forwarder_address || "未填写"}`].join("\n")],
     ["B9", "货代收货信息：\n＊收货人（姓名/电话）\n＊详细收货地址："],
     ["B10", stock.status_label ? `备货状态：${stock.status_label}` : ""],

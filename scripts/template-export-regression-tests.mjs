@@ -57,6 +57,7 @@ const stockData = {
   customer_name: "Jo",
   destination_country: "DE",
   stocking_requirements: "Pack",
+  shipping_mark: "MARK-TEST-001",
   order_change_note: "1. Add 2 items\n2. Update delivery date\n3. New label",
   status_note: "",
   status_label: "部分已交货代",
@@ -179,6 +180,7 @@ assert.equal(warehouseStock.Q13.v, 2.25, "成本差价应为PI成本单价减采
 assert.equal(warehouseStock.R13.v, "SUPPLIER-INTERNAL-NOTE", "仓库导出应包含仓库员填写的独立备注");
 assert.doesNotMatch(stock.N13.v, /已回货|供应商编码|SUPPLIER-PRIVATE/, "标准备货单不应混入动态回货进度或供应商编码");
 assert.equal(stock.B8.v, "外箱唛头：", "不得清空模板固定标签");
+assert.equal(stock.D8.v, "MARK-TEST-001", "备货导出应在模板预留位置显示唛头");
 assert.equal(stock.C13.v, "屏幕");
 assert.equal(stock.L13.v, "屏幕", "备货模板的后端中文描述只能使用 PI 独立输入值，不得拼接颜色或规格");
 assert.equal(stock.C24.v, "屏幕");

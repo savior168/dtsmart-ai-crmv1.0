@@ -962,9 +962,9 @@ export function StockOrderDetailView({ id }: { id: string }) {
             <section className={`min-w-0 border-t border-l-4 px-4 py-3 ${o.stocking_requirements?.trim() ? "border-l-amber-400 text-amber-900" : "border-l-slate-200 text-slate-600"}`} aria-labelledby="stock-requirements-heading">
               <h2 id="stock-requirements-heading" className="mb-1 text-sm font-semibold">整单理货要求</h2>
               <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words pr-2 text-sm leading-5" tabIndex={0}>{o.stocking_requirements || "常规理货"}</p>
+              {o.shipping_mark ? <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-5">唛头：{o.shipping_mark}</p> : null}
               <PiRequirementAttachments attachments={data.requirement_attachments || []} lineNumber={null} className="mt-2"/>
               <ArchivedPiRequirementAttachments attachments={data.requirement_attachments || []}/>
-              {o.shipping_mark ? <p className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sky-900"><span className="font-semibold">唛头：</span><span className="whitespace-pre-wrap break-words font-medium">{o.shipping_mark}</span></p> : null}
             </section>
             </div>
           </div>

@@ -187,7 +187,7 @@ export async function GET(request: NextRequest) {
           if ((next.data || []).length < 1000) break;
         }
         const piNotes = await createAdminClient().from("sales_orders")
-          .select("id,confirmation_note,forwarder_address,forwarder_recipient,forwarder_phone").in("id", (details.data || []).map((item) => item.sales_order_id));
+          .select("id,confirmation_note,shipping_mark,forwarder_address,forwarder_recipient,forwarder_phone").in("id", (details.data || []).map((item) => item.sales_order_id));
         if (piNotes.error) throw piNotes.error;
         const ownerIds = [...new Set((details.data || []).map((item) => item.sales_user_id).filter(Boolean))];
         const salesOwners = ownerIds.length ? await createAdminClient().from("users")
@@ -222,6 +222,7 @@ export async function GET(request: NextRequest) {
           data: await buildStockWorkbook({ ...detail, status_note: null, customer_name: customerNames.get(detail.sales_order_id) || null,
             salesperson: detail.salesperson || salesOwnerById.get(detail.sales_user_id) || null,
             order_change_note: piNoteById.get(detail.sales_order_id)?.confirmation_note || null,
+            shipping_mark: piNoteById.get(detail.sales_order_id)?.shipping_mark || null,
             forwarder_address: piNoteById.get(detail.sales_order_id)?.forwarder_address || null,
             forwarder_recipient: piNoteById.get(detail.sales_order_id)?.forwarder_recipient || null,
             forwarder_phone: piNoteById.get(detail.sales_order_id)?.forwarder_phone || null,

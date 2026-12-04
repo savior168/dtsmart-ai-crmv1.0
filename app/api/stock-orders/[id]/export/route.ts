@@ -35,7 +35,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const customerNames = await loadOrderCustomerNames([order.sales_order_id], true);
     const admin = createAdminClient();
     const { data: piNote, error: piNoteError } = await admin.from("sales_orders")
-      .select("confirmation_note,forwarder_address,forwarder_recipient,forwarder_phone")
+      .select("confirmation_note,shipping_mark,forwarder_address,forwarder_recipient,forwarder_phone")
       .eq("id", order.sales_order_id).single();
     if (piNoteError) throw piNoteError;
     const amendmentResult = await createAdminClient().from("pi_amendment_requests")
@@ -61,6 +61,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const buffer = await buildStockWorkbook({ ...order, status_note: null, customer_name: customerNames.get(order.sales_order_id) || null,
       salesperson: order.salesperson || salesOwner?.data || null,
       order_change_note: [piNote.confirmation_note, ...amendmentNotes].filter(Boolean).join("\n"),
+      shipping_mark: piNote.shipping_mark,
       forwarder_address: piNote.forwarder_address,
       forwarder_recipient: piNote.forwarder_recipient,
       forwarder_phone: piNote.forwarder_phone,
